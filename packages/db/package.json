@@ -1,8 +1,12 @@
 {
   "name": "db",
   "private": true,
+  "exports":{
+    ".":"./index.ts"
+  },
   "devDependencies": {
     "@types/bun": "latest",
+    "dotenv": "^18.0.8",
     "prisma": "7.10.1"
   },
   "peerDependencies": {
