@@ -1,195 +1,25 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { createClient } from 'redis';
+import { prisma } from 'db';
 
-const JWT_SECRET = 'random_jwt_secret';
+import { authMiddleware } from './middleware';
+import { loopback } from './loopback';
 
-const client = await createClient()
-	.on('error', (e) => console.log('Redis client error: ', e))
-	.connect();
+const JWT_SECRET = process.env.PUBLIC_JWT_SECRET;
 
 const app = express();
 app.use(express.json());
 
-// prev boilerplate codebase
-// const users = [
-// 	{
-// 		userId: 1,
-// 		username: 'harkirat',
-// 		password: '123123',
-// 		collateral: {
-// 			availabe: 2000,
-// 			locked: 1000,
-// 		},
-// 		positions: [
-// 			{
-// 				market: 'SOL',
-// 				type: 'LONG',
-// 				qty: 10,
-// 				margin: 500,
-// 				liquidationPrice: 80,
-// 				averagePrice: 90,
-// 			},
-// 			{
-// 				market: 'ETH',
-// 				type: 'SHORT',
-// 				qty: 1,
-// 				margin: 500,
-// 				liquidationPrice: 2000,
-// 				averagePrice: 1900,
-// 			},
-// 		],
-// 		orders: [
-// 			{
-// 				orderId: 1,
-// 				market: 'SOL',
-// 				type: 'LONG',
-// 				qty: 10,
-// 				margin: 500,
-// 				orderType: 'limit',
-// 				price: 90,
-// 				status: 'filled',
-// 			},
-// 			{
-// 				orderId: 2,
-// 				market: 'ETH',
-// 				type: 'SHORT',
-// 				qty: 10,
-// 				margin: 500,
-// 				orderType: 'limit',
-// 				price: 1900,
-// 				status: 'filled',
-// 			},
-// 			{
-// 				orderId: 3,
-// 				market: 'BTC',
-// 				type: 'LONG',
-// 				qty: 10,
-// 				margin: 500,
-// 				orderType: 'limit',
-// 				price: 1900,
-// 				status: 'cancelled',
-// 			},
-// 		],
-// 	},
-// 	{
-// 		userId: 2,
-// 		username: 'raman',
-// 		password: '123123',
-// 		collateral: {
-// 			availabe: 2000,
-// 			locked: 2000,
-// 		},
-// 		positions: [
-// 			{
-// 				market: 'SOL',
-// 				type: 'SHORT',
-// 				qty: 10,
-// 				margin: 1000,
-// 				liquidationPrice: 80,
-// 				pnL: 200,
-// 				averagePrice: 90,
-// 			},
-// 			{
-// 				market: 'ETH',
-// 				type: 'LONG',
-// 				qty: 1,
-// 				margin: 1000,
-// 				liquidationPrice: 2000,
-// 				pnL: -100,
-// 				averagePrice: 1900,
-// 			},
-// 		],
-// 		orders: [
-// 			{
-// 				orderId: 10,
-// 				market: 'SOL',
-// 				type: 'SHORT',
-// 				qty: 10,
-// 				margin: 500,
-// 				orderType: 'market',
-// 				price: 90,
-// 				status: 'filled',
-// 			},
-// 			{
-// 				orderId: 11,
-// 				market: 'ETH',
-// 				type: 'LONG',
-// 				qty: 10,
-// 				margin: 500,
-// 				orderType: 'market',
-// 				price: 1900,
-// 				status: 'filled',
-// 			},
-// 			{
-// 				orderId: 12,
-// 				market: 'ZEC',
-// 				type: 'LONG',
-// 				qty: 10,
-// 				margin: 500,
-// 				orderType: 'limit',
-// 				price: 1900,
-// 				status: 'open',
-// 			},
-// 		],
-// 	},
-// ];
-
-// type Bid = {
-// 	availableQty: number;
-// 	openOrders: {
-// 		userId: number;
-// 		qty: number;
-// 		filledQty: number;
-// 		orderId: number;
-// 		createdAt: Date;
-// 	}[];
-// };
-
-// type Orderbook = {
-// 	bids: Record<string, Bid>;
-// 	asks: Record<string, Bid>;
-// 	lastTradedPrice: number;
-// 	indexPrice: number;
-// };
-
-// type Orderbooks = Record<string, Orderbook>;
-
-// const orderbooks: Orderbooks = {
-// 	SOL: { bids: {}, asks: {}, lastTradedPrice: 90, indexPrice: 90.01 },
-// 	ETH: { bids: {}, asks: {}, lastTradedPrice: 1900, indexPrice: 1899.9 },
-// };
-
-// const fills = [
-// 	{
-// 		maker: 1,
-// 		taker: 2,
-// 		market: 'SOL',
-// 		qty: 10,
-// 		price: 90,
-// 		long: 1,
-// 		short: 2,
-// 	},
-// 	{
-// 		maker: 1,
-// 		taker: 2,
-// 		market: 'ETH',
-// 		qty: 1,
-// 		price: 1900,
-// 		long: 2,
-// 		short: 1,
-// 	},
-// ];
-
-// new codebase
-app.post('/signup', (req, res) => {
+app.post('/signup', async (req, res) => {
 	try {
-		const { username, password } = req.body;
+		const { username, email, password } = req.body;
 
 		if (
 			typeof username !== 'string' ||
+			typeof email !== 'string' ||
 			typeof password !== 'string' ||
 			!username.trim() ||
+			!email.trim() ||
 			!password.trim()
 		) {
 			return res
@@ -203,31 +33,19 @@ app.post('/signup', (req, res) => {
 				message: 'Password must be greater than 8 characters',
 			});
 		}
-		const newUserId: number = users.length + 1;
-		const newUser = {
-			userId: newUserId,
-			username: username,
-			password: password,
-			collateral: {
-				availabe: 0,
-				locked: 0,
+
+		const response = await prisma.user.create({
+			data: {
+				username,
+				email,
+				password,
 			},
-			positions: [],
-			orders: [],
-		};
-
-		if (Object.hasOwn(users, username)) {
-			return res.status(401).json({
-				status: 'error',
-				message: 'User already exists',
-			});
-		}
-
-		users.push(newUser);
+		});
 
 		return res.status(201).json({
 			status: 'success',
 			message: 'New user added',
+			id: response.id,
 		});
 	} catch (e) {
 		return res.status(500).json({
@@ -237,7 +55,7 @@ app.post('/signup', (req, res) => {
 	}
 });
 
-app.post('/signin', (req, res) => {
+app.post('/signin', async (req, res) => {
 	try {
 		const { username, password } = req.body;
 
@@ -252,9 +70,12 @@ app.post('/signin', (req, res) => {
 				.json({ status: 'error', message: 'Invalid input' });
 		}
 
-		const targetUser = users.find(
-			(user) => user.username.toLowerCase() === username.toLowerCase(),
-		);
+		const targetUser = await prisma.user.findFirst({
+			where: {
+				username,
+				password,
+			},
+		});
 
 		if (!targetUser) {
 			return res.status(404).json({
@@ -270,7 +91,7 @@ app.post('/signin', (req, res) => {
 			});
 		}
 
-		const token = jwt.sign({ userId: targetUser.userId }, JWT_SECRET, {
+		const token = jwt.sign({ userId: targetUser.id }, JWT_SECRET!, {
 			expiresIn: '1h',
 		});
 
@@ -287,14 +108,72 @@ app.post('/signin', (req, res) => {
 	}
 });
 
-app.post('/onramp', (req, res) => {});
-app.post('/order', (req, res) => {});
-app.delete('/order', (req, res) => {
+app.post('/onramp', authMiddleware, async (req, res) => {
+	const userId: string = req.userId!;
+
+	const queueLoopbackResponse = await loopback({
+		messageType: 'onramp',
+		userId: userId,
+		amount: req.body.amount.toString(),
+	});
+
+	console.log(queueLoopbackResponse);
+});
+
+app.post('/order', authMiddleware, (req, res) => {});
+
+app.delete('/order', async (req, res) => {
 	const userId = req.userId;
 	const { type, price, qty, market_id, side } = req.body;
-	await client.lPush("incoming-order", JSON.stringify({
-		type, price, qty, market_id, side, userId
-	}))
+	await client.lPush(
+		'incoming-order',
+		JSON.stringify({
+			type,
+			price,
+			qty,
+			market_id,
+			side,
+			userId,
+		}),
+	);
+});
+
+app.post('/admin/market', async (req, res) => {
+	try {
+		const { symbol, imageUrl } = req.body;
+		const token = req.headers.token;
+
+		if (token != process.env.ADMIN_SECRET) {
+			return res.status(401).json({
+				status: 'error',
+				message: 'Invalid token',
+			});
+		}
+
+		const response = await prisma.market.create({
+			data: {
+				slug: symbol,
+				imageUrl,
+			},
+		});
+
+		const queueLoopbackResponse = await loopback({
+			messageType: 'create_market',
+			marketId: response.id,
+		});
+
+		if (!response) {
+			return res.status(404).json({
+				status: 'error',
+				message: 'Error while creating market',
+			});
+		}
+	} catch (e) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Internal server error',
+		});
+	}
 });
 
 app.get('/equity/available', (req, res) => {});
@@ -309,3 +188,7 @@ async function liqudationChecks(asset: string, price: number) {}
 async function onPriceUpdateFromBinance(asset: string, price: number) {
 	liqudationChecks(asset, price);
 }
+
+app.listen(3000, () => {
+	console.log('Backend started at port 3000');
+});
