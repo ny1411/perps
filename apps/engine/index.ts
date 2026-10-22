@@ -61,7 +61,7 @@ while (1) {
 
 	const message: {
 		loopbackId: string;
-	} & ToEngine = response[0].messages[0].message;
+	} & ToEngine = response[0]!.messages[0].message;
 
 	if (message.messageType == 'create_market') {
 		orderbooks.push({
@@ -77,7 +77,11 @@ while (1) {
 	}
 
 	if (message.messageType == 'onramp') {
-		balances[message.userId].availabe += message.amount;
+		const balance = balances.get(message.userId);
+
+		if (balance) {
+			balance.available += message.amount;
+		}
 
 		await publisher.xAdd('to-backend', '*', {
 			loopbackId: message.loopbackId,

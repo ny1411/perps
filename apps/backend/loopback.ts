@@ -7,7 +7,7 @@ const client = await createClient()
 
 const subscriber = createClient().connect();
 
-const loopbackResolves = new Map<string, () => {}>();
+const loopbackResolves = new Map<string, () => void>();
 
 const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
 
@@ -16,17 +16,17 @@ client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
 });
 
 export function loopback(message: ToEngine) {
-	return new Promise(async (resolve, reject) => {
+	return new Promise<void>(async (resolve, reject) => {
 		const loopbackId = Math.random().toString();
 		await client.xAdd('engine', '*', { loopbackId, ...message });
 
 		// save id to map
-		loopbackResolves.set(loopbackId, resolve);
+		loopbackResolves.set(loopbackId, () => resolve());
 		setTimeout(() => {
-			if (loopbackResolves.get(message.loopbackId)) {
+			if (loopbackResolves.get(loopbackId)) {
 				reject();
 				// remove id if unused for 10s
-				loopbackResolves.delete(message.loopbackId);
+				loopbackResolves.delete(loopbackId);
 			}
 		}, 10000);
 	});
@@ -34,7 +34,9 @@ export function loopback(message: ToEngine) {
 
 async function main() {
 	while (1) {
-		const response = (await subscriber).xReadGroup(
+		const response = await (
+			await subscriber
+		).xReadGroup(
 			BACKEND_CONSUMER_GROUP_ID,
 			BACKEND_CONSUMER_GROUP_ID,
 			[
@@ -51,11 +53,11 @@ async function main() {
 
 		if (!response) {
 			console.log('Nothing found');
+			continue;
 		}
 
-		const message: {
-			loopbackId: string;
-		} & ToEngine = response[0].messages[0].message;
+		const message: { loopbackId: string } & ToEngine =
+			response[0]!.messages[0].message;
 
 		// if message.loopbackId exist in loopbackResolves, call it and then delete it
 		loopbackResolves.get(message.loopbackId)?.();
