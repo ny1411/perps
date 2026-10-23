@@ -108,23 +108,58 @@ app.post('/signin', async (req, res) => {
 	}
 });
 
+function addDecimalStrings(str1: string, str2: string) {
+	const getDecimals = (numStr: string): number => {
+		const parts = numStr.split('.');
+		return parts.length > 1 ? parts[1].length : 0;
+	};
+
+	const decimals1: number = getDecimals(str1);
+	const decimals2: number = getDecimals(str2);
+	const maxDecimals: number = Math.max(decimals1, decimals2);
+	const factor: number = Math.pow(10, maxDecimals);
+
+	const num1: number = Math.round(Number(str1) * factor);
+	const num2: number = Math.round(Number(str2) * factor);
+
+	return ((num1 + num2) / factor).toString();
+}
+
 app.post('/onramp', authMiddleware, async (req, res) => {
 	try {
 		console.log('hello');
 		const userId: string = req.userId!;
 		console.log(userId);
 
+		const { amount } = req.body;
+
+		const userData = await prisma.user.findFirst({ where: { id: userId } });
+		if (!userData) {
+			return res.status(401).json({
+				status: 'error',
+				message: 'User not found',
+			});
+		}
+
+		const prevBalance = userData.balance;
+		const newBalance = addDecimalStrings(prevBalance, amount);
+
+		const response = await prisma.user.update({
+			where: { id: userId },
+			data: { balance: newBalance },
+		});
+
 		const queueLoopbackResponse = await loopback({
 			messageType: 'onramp',
 			userId: userId,
-			amount: req.body.amount.toString(),
+			amount: newBalance,
 		});
 
 		console.log(queueLoopbackResponse);
 
 		return res.status(200).json({
 			status: 'success',
-			message: 'Request sent successfully',
+			message: 'Balance deposited successfully',
 		});
 	} catch (e) {
 		console.error('Onramp failed:', e);

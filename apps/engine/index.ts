@@ -82,7 +82,12 @@ while (1) {
 
 		console.log('2222');
 		if (balance) {
-			balance.available += message.amount;
+			balance.available = message.amount;
+		} else {
+			balances.set(message.userId, {
+				available: message.amount,
+				locked: '0',
+			});
 		}
 
 		await publisher.xAdd('to-backend', '*', {
