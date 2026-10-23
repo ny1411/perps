@@ -24,9 +24,8 @@ export function loopback(message: ToEngine) {
 		loopbackResolves.set(loopbackId, () => resolve());
 		setTimeout(() => {
 			if (loopbackResolves.get(loopbackId)) {
-				reject();
-				// remove id if unused for 10s
-				loopbackResolves.delete(loopbackId);
+				reject(new Error('Engine did not respond within 10 seconds'));
+				loopbackResolves.delete(loopbackId); // remove id if unused for 10s
 			}
 		}, 10000);
 	});
@@ -46,7 +45,7 @@ async function main() {
 				},
 			],
 			{
-				BLOCK: 1000,
+				BLOCK: 0,
 				COUNT: 1,
 			},
 		);
@@ -56,12 +55,18 @@ async function main() {
 			continue;
 		}
 
+		console.log('4444');
+
 		const message: { loopbackId: string } & ToEngine =
 			response[0]!.messages[0].message;
+
+		console.log(message);
 
 		// if message.loopbackId exist in loopbackResolves, call it and then delete it
 		loopbackResolves.get(message.loopbackId)?.();
 		loopbackResolves.delete(message.loopbackId);
+
+		console.log(loopbackResolves);
 	}
 }
 

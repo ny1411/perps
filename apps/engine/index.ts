@@ -49,10 +49,11 @@ while (1) {
 			},
 		],
 		{
-			BLOCK: 1000,
+			BLOCK: 0,
 			COUNT: 1,
 		},
 	);
+	console.log('1111');
 
 	if (!response) {
 		console.log('Nothing found');
@@ -79,6 +80,7 @@ while (1) {
 	if (message.messageType == 'onramp') {
 		const balance = balances.get(message.userId);
 
+		console.log('2222');
 		if (balance) {
 			balance.available += message.amount;
 		}
@@ -87,6 +89,7 @@ while (1) {
 			loopbackId: message.loopbackId,
 		});
 	}
+	console.log('3333');
 
 	if (message.messageType == 'create_order') {
 	}

@@ -15,7 +15,7 @@ export function authMiddleware(
 		) as JwtPayload;
 
 		if (decoded.userId) {
-			req.userId = userId;
+			req.userId = String(decoded.userId);
 			next();
 		} else {
 			return res.status(403).json({
@@ -24,6 +24,7 @@ export function authMiddleware(
 			});
 		}
 	} catch (e) {
+		console.error('Authentication failed:', e);
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
