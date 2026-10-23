@@ -109,15 +109,30 @@ app.post('/signin', async (req, res) => {
 });
 
 app.post('/onramp', authMiddleware, async (req, res) => {
-	const userId: string = req.userId!;
+	try {
+		console.log('hello');
+		const userId: string = req.userId!;
+		console.log(userId);
 
-	const queueLoopbackResponse = await loopback({
-		messageType: 'onramp',
-		userId: userId,
-		amount: req.body.amount.toString(),
-	});
+		const queueLoopbackResponse = await loopback({
+			messageType: 'onramp',
+			userId: userId,
+			amount: req.body.amount.toString(),
+		});
 
-	console.log(queueLoopbackResponse);
+		console.log(queueLoopbackResponse);
+
+		return res.status(200).json({
+			status: 'success',
+			message: 'Request sent successfully',
+		});
+	} catch (e) {
+		console.error('Onramp failed:', e);
+		return res.status(500).json({
+			status: 'error',
+			message: 'Internal Server Error',
+		});
+	}
 });
 
 app.post('/order', authMiddleware, (req, res) => {});
