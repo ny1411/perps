@@ -13,6 +13,10 @@ app.use(express.json());
 
 const Money = Decimal.clone({ precision: 40 });
 
+function addDecimalStrings(balance: string, depositAmount: string) {
+	return new Money(balance).plus(depositAmount).toFixed();
+}
+
 app.post('/signup', async (req, res) => {
 	try {
 		const { username, email, password } = req.body;
@@ -54,6 +58,7 @@ app.post('/signup', async (req, res) => {
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
+			error: e,
 		});
 	}
 });
@@ -107,20 +112,14 @@ app.post('/signin', async (req, res) => {
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
+			error: e,
 		});
 	}
 });
 
-function addDecimalStrings(balance: string, depositAmount: string) {
-	return new Money(balance).plus(depositAmount).toFixed();
-}
-
 app.post('/onramp', authMiddleware, async (req, res) => {
 	try {
-		console.log('hello');
 		const userId: string = req.userId!;
-		console.log(userId);
-
 		const { amount } = req.body;
 		if (
 			!amount ||
@@ -156,8 +155,6 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 			amount: newBalance,
 		});
 
-		console.log(queueLoopbackResponse);
-
 		return res.status(200).json({
 			status: 'success',
 			message: 'Balance deposited successfully',
@@ -167,11 +164,50 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
+			error: e,
 		});
 	}
 });
 
-app.post('/order', authMiddleware, (req, res) => {});
+app.post('/order', authMiddleware, async (req, res) => {
+	try {
+		const userId: string = req.userId!;
+		const { marketId, orderType, price, side, qty, leverage } = req.body;
+		const orderId: string = 'order-' + Math.random();
+
+		const queueLoopbackResponse = await loopback({
+			messageType: 'create_order',
+			userId: userId,
+			price: price,
+			qty: qty,
+			side: side,
+			marketId: marketId,
+			type: orderType,
+			leverage: leverage,
+			orderId: orderId,
+		});
+
+		if (queueLoopbackResponse.status === 'rejected') {
+			return res.status(400).json({
+				status: 'error',
+				message: queueLoopbackResponse.message,
+			});
+		}
+
+		return res.status(200).json({
+			status: 'success',
+			message: 'Order accepted and margin reserved',
+			orderId,
+			initialMargin: queueLoopbackResponse.initialMargin,
+		});
+	} catch (e) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Internal Server Error',
+			error: e,
+		});
+	}
+});
 
 app.delete('/order', async (req, res) => {
 	const userId = req.userId;

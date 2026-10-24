@@ -8,10 +8,10 @@ export type ToEngine =
 			messageType: 'create_order';
 			price: string;
 			qty: string;
-			side: 'short' | 'long';
+			side: 'buy' | 'sell';
 			marketId: string;
 			type: 'limit' | 'market';
-			equity: string;
+			leverage: string;
 			orderId: string;
 			userId: string;
 	  }
@@ -24,3 +24,11 @@ export type ToEngine =
 			messageType: 'create_market';
 			marketId: string;
 	  };
+
+export type EngineReply = {
+	loopbackId: string;
+	status?: 'accepted' | 'rejected';
+	message?: string;
+	orderId?: string;
+	initialMargin?: string;
+};
