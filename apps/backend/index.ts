@@ -1,6 +1,7 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from 'db';
+import Decimal from 'decimal.js';
 
 import { authMiddleware } from './middleware';
 import { loopback } from './loopback';
@@ -9,6 +10,8 @@ const JWT_SECRET = process.env.PUBLIC_JWT_SECRET;
 
 const app = express();
 app.use(express.json());
+
+const Money = Decimal.clone({ precision: 40 });
 
 app.post('/signup', async (req, res) => {
 	try {
@@ -108,21 +111,8 @@ app.post('/signin', async (req, res) => {
 	}
 });
 
-function addDecimalStrings(str1: string, str2: string) {
-	const getDecimals = (numStr: string): number => {
-		const parts = numStr.split('.');
-		return parts.length > 1 ? parts[1].length : 0;
-	};
-
-	const decimals1: number = getDecimals(str1);
-	const decimals2: number = getDecimals(str2);
-	const maxDecimals: number = Math.max(decimals1, decimals2);
-	const factor: number = Math.pow(10, maxDecimals);
-
-	const num1: number = Math.round(Number(str1) * factor);
-	const num2: number = Math.round(Number(str2) * factor);
-
-	return ((num1 + num2) / factor).toString();
+function addDecimalStrings(balance: string, depositAmount: string) {
+	return new Money(balance).plus(depositAmount).toFixed();
 }
 
 app.post('/onramp', authMiddleware, async (req, res) => {
@@ -132,6 +122,17 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 		console.log(userId);
 
 		const { amount } = req.body;
+		if (
+			!amount ||
+			typeof amount !== 'string' ||
+			!/^\d+(\.\d+)?$/.test(amount) ||
+			!new Money(amount).gt(0)
+		) {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Enter a valid positive number for amount',
+			});
+		}
 
 		const userData = await prisma.user.findFirst({ where: { id: userId } });
 		if (!userData) {
