@@ -41,8 +41,152 @@ interface Orderbook {
 	marketId: string;
 }
 
+type MatchFill = {
+	marketId: string;
+	makerId: string;
+	takerId: string;
+	makerOrderId: string;
+	takerOrderId: string;
+	price: string;
+	qty: string;
+};
+
 const orderbooks: Orderbook[] = [];
 const balances: Map<string, { available: string; locked: string }> = new Map();
+
+function matchMaker(
+	orderbook: Orderbook,
+	side: 'buy' | 'sell',
+	limitPrice: string,
+) {
+	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
+	let best: { price: string; maker: OpenOrder } | undefined;
+
+	for (const [price, level] of oppositeLevels) {
+		const maker = level.openOrders.find((order) =>
+			new Money(order.qty).minus(order.filledQty).gt(0),
+		);
+		if (!maker) continue;
+
+		// price eligibility
+		const candidatePrice = new Money(price);
+		const crosses =
+			side === 'buy'
+				? candidatePrice.lte(limitPrice)
+				: candidatePrice.gte(limitPrice);
+
+		if (!crosses) continue;
+
+		// price time priority
+		const isBetter =
+			!best ||
+			(side === 'buy'
+				? candidatePrice.lte(best.price)
+				: candidatePrice.gte(best.price));
+
+		if (isBetter) {
+			best = { price, maker };
+		}
+	}
+	return best;
+
+	// partial fills
+
+	// book update -> remove filled orders
+
+	// order lifecycle -> track open/filled/partially filled/empty
+
+	// record fills
+
+	// update positions
+
+	// prevent duplicate execution
+}
+
+function matchLimitOrder(
+	orderbook: Orderbook,
+	side: 'buy' | 'sell',
+	limitPrice: string,
+	incoming: OpenOrder,
+) {
+	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
+	const ownLevels = side === 'buy' ? orderbook.bids : orderbook.asks;
+
+	const fills: MatchFill[] = [];
+	while (new Money(incoming.qty).minus(incoming.filledQty).gt(0)) {
+		const match = matchMaker(orderbook, side, limitPrice);
+
+		if (!match) break;
+
+		const { price, maker } = match;
+		const level = oppositeLevels.get(price)!;
+
+		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
+		const makerRemaining = new Money(maker.qty).minus(maker.filledQty);
+
+		const fillQty = Money.min(incomingRemaining, makerRemaining);
+
+		incoming.filledQty = new Money(incoming.filledQty).plus(fillQty).toFixed();
+		maker.filledQty = new Money(maker.filledQty).plus(fillQty).toFixed();
+
+		level.availableQty = new Money(level.availableQty).minus(fillQty).toFixed();
+
+		fills.push({
+			marketId: orderbook.marketId,
+			makerId: maker.userId,
+			takerId: incoming.userId,
+			makerOrderId: maker.originalOrderId,
+			takerOrderId: incoming.originalOrderId,
+			price,
+			qty: fillQty.toFixed(),
+		});
+
+		// remove fully filled orders while preserving FIFO order.
+		level.openOrders = level.openOrders.filter((order) =>
+			new Money(order.qty).minus(order.filledQty).gt(0),
+		);
+
+		if (level.openOrders.length === 0) {
+			oppositeLevels.delete(price);
+		}
+
+		orderbook.lastTradedPrice = new Money(price).toNumber();
+	}
+
+	const remainingQty = new Money(incoming.qty).minus(incoming.filledQty);
+
+	// unfilled remainder becomes resting liquidity
+	if (remainingQty.gt(0)) {
+		const price = new Money(limitPrice).toFixed();
+
+		const level = ownLevels.get(price) ?? {
+			availableQty: '0',
+			openOrders: [],
+		};
+
+		level.availableQty = new Money(level.availableQty)
+			.plus(remainingQty)
+			.toFixed();
+
+		// preserve original qty and cumulative filledQty.
+		level.openOrders.push(incoming);
+		ownLevels.set(price, level);
+	}
+
+	const status = remainingQty.isZero()
+		? 'Filled'
+		: new Money(incoming.filledQty).gt(0)
+			? 'PartiallyFilled'
+			: 'Open';
+
+	return {
+		orderId: incoming.originalOrderId,
+		status,
+		filledQty: incoming.filledQty,
+		remainingQty: remainingQty.toFixed(),
+		fills,
+	};
+}
 
 while (1) {
 	const response = await client.xReadGroup(
@@ -59,7 +203,6 @@ while (1) {
 			COUNT: 1,
 		},
 	);
-	console.log('1111');
 
 	if (!response) {
 		console.log('Nothing found');
@@ -102,7 +245,6 @@ while (1) {
 			loopbackId: message.loopbackId,
 		});
 	}
-	console.log('3333');
 
 	if (message.messageType == 'create_order') {
 		const rejectOrder = (reason: string) =>
@@ -151,37 +293,27 @@ while (1) {
 			continue;
 		}
 
-		// 'buy' sets bids, 'sell' sets asks
-		const levels: Map<string, Bid> =
-			message.side === 'buy' ? orderbook.bids : orderbook.asks;
-
-		// add later
-		// const oppositeLevels = message.side === 'sell' ? orderbook.bids : orderbook.asks;
-
-		const price = new Money(message.price).toFixed();
-
-		// if price exist in levels, get it; or else initialize them
-		const level: Bid = levels.get(price) ?? {
-			availableQty: '0',
-			openOrders: [],
-		};
-		level.availableQty = new Money(level.availableQty)
-			.plus(message.qty)
-			.toFixed();
-		level.openOrders.push({
+		const incoming: OpenOrder = {
 			userId: message.userId,
 			originalOrderId: message.orderId,
-			qty: message.qty,
+			qty: new Money(message.qty).toFixed(),
 			filledQty: '0',
 			initialMargin: initialMargin.toFixed(),
-		});
-		levels.set(price, level);
+		};
 
-		// update balances
+		// Reserve once, before matching. Makers already reserved their margin.
 		balance.available = new Money(balance.available)
 			.minus(initialMargin)
 			.toFixed();
+
 		balance.locked = new Money(balance.locked).plus(initialMargin).toFixed();
+
+		const result = matchLimitOrder(
+			orderbook,
+			message.side,
+			new Money(message.price).toFixed(),
+			incoming,
+		);
 
 		await publisher.xAdd('to-backend', '*', {
 			loopbackId: message.loopbackId,
