@@ -89,18 +89,6 @@ function matchMaker(
 		}
 	}
 	return best;
-
-	// partial fills
-
-	// book update -> remove filled orders
-
-	// order lifecycle -> track open/filled/partially filled/empty
-
-	// record fills
-
-	// update positions
-
-	// prevent duplicate execution
 }
 
 function matchLimitOrder(
@@ -121,6 +109,7 @@ function matchLimitOrder(
 		const { price, maker } = match;
 		const level = oppositeLevels.get(price)!;
 
+		// handle partial fills
 		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
 		const makerRemaining = new Money(maker.qty).minus(maker.filledQty);
 
@@ -129,6 +118,7 @@ function matchLimitOrder(
 		incoming.filledQty = new Money(incoming.filledQty).plus(fillQty).toFixed();
 		maker.filledQty = new Money(maker.filledQty).plus(fillQty).toFixed();
 
+		// book update -> remove filled orders
 		level.availableQty = new Money(level.availableQty).minus(fillQty).toFixed();
 
 		fills.push({
@@ -320,6 +310,7 @@ while (1) {
 			status: 'accepted',
 			orderId: message.orderId,
 			initialMargin: initialMargin.toFixed(),
+			result: JSON.stringify(result)
 		});
 	}
 	if (message.messageType == 'cancel_order') {

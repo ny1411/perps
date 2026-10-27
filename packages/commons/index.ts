@@ -25,10 +25,29 @@ export type ToEngine =
 			marketId: string;
 	  };
 
+type MatchFill = {
+	marketId: string;
+	makerId: string;
+	takerId: string;
+	makerOrderId: string;
+	takerOrderId: string;
+	price: string;
+	qty: string;
+};
+
+export type Result = {
+	orderId: string;
+	status: 'Open' | 'Partially Filled' | 'Filled';
+	filledQty: string;
+	remainingQty: string;
+	fills: MatchFill[];
+};
+
 export type EngineReply = {
 	loopbackId: string;
 	status?: 'accepted' | 'rejected';
 	message?: string;
 	orderId?: string;
 	initialMargin?: string;
+	result?: Result;
 };
