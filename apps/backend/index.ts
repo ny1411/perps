@@ -227,10 +227,10 @@ app.delete('/order', async (req, res) => {
 
 app.post('/admin/market', async (req, res) => {
 	try {
-		const { symbol, imageUrl } = req.body ?? {};
+		const { slug, imageUrl } = req.body ?? {};
 		if (
-			typeof symbol !== 'string' ||
-			!symbol.trim() ||
+			typeof slug !== 'string' ||
+			!slug.trim() ||
 			typeof imageUrl !== 'string' ||
 			!imageUrl.trim() ||
 			!URL.canParse(imageUrl.trim())
@@ -267,10 +267,16 @@ app.post('/admin/market', async (req, res) => {
 
 		const response = await prisma.market.create({
 			data: {
-				slug: symbol.trim(),
+				slug: slug.trim(),
 				imageUrl: url.toString(),
 			},
 		});
+		if (!response) {
+			return res.status(409).json({
+				status: 'error',
+				message: 'Market slug already exists',
+			});
+		}
 
 		const marketId = response.id;
 
