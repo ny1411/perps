@@ -227,10 +227,38 @@ app.delete('/order', async (req, res) => {
 
 app.post('/admin/market', async (req, res) => {
 	try {
-		const { symbol, imageUrl } = req.body;
+		const { symbol, imageUrl } = req.body ?? {};
+		if (
+			typeof symbol !== 'string' ||
+			!symbol.trim() ||
+			typeof imageUrl !== 'string' ||
+			!imageUrl.trim() ||
+			!URL.canParse(imageUrl.trim())
+		) {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Enter valid details',
+			});
+		}
+
+		const url = new URL(imageUrl.trim());
+		if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Image URL must use HTTP or HTTPS',
+			});
+		}
+
 		const token = req.headers.token;
 
-		if (token != process.env.ADMIN_SECRET) {
+		if (!process.env.ADMIN_SECRET) {
+			return res.status(500).json({
+				status: 'error',
+				message: 'Admin secret not available in server',
+			});
+		}
+
+		if (typeof token !== 'string' || token !== process.env.ADMIN_SECRET) {
 			return res.status(401).json({
 				status: 'error',
 				message: 'Invalid token',
@@ -239,22 +267,31 @@ app.post('/admin/market', async (req, res) => {
 
 		const response = await prisma.market.create({
 			data: {
-				slug: symbol,
-				imageUrl,
+				slug: symbol.trim(),
+				imageUrl: url.toString(),
 			},
 		});
 
+		const marketId = response.id;
+
 		const queueLoopbackResponse = await loopback({
 			messageType: 'create_market',
-			marketId: response.id,
+			marketId: marketId,
 		});
 
-		if (!response) {
-			return res.status(404).json({
+		if (queueLoopbackResponse.status !== 'accepted') {
+			return res.status(502).json({
 				status: 'error',
-				message: 'Error while creating market',
+				message: 'Engine did not create market',
+				marketId,
 			});
 		}
+
+		return res.status(201).json({
+			status: 'success',
+			message: 'Market created successfully',
+			marketId: marketId,
+		});
 	} catch (e) {
 		return res.status(500).json({
 			status: 'error',

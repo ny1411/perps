@@ -11,7 +11,7 @@ const loopbackResolves = new Map<string, (reply: EngineReply) => void>();
 
 const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
 
-client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
+await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
 	MKSTREAM: true,
 });
 
@@ -69,6 +69,14 @@ async function main() {
 			savedResponse(message);
 		}
 		loopbackResolves.delete(message.loopbackId);
+
+		await (
+			await subscriber
+		).xAck(
+			'to-backend',
+			BACKEND_CONSUMER_GROUP_ID,
+			response[0]!.messages[0]!.id,
+		);
 
 		console.log(loopbackResolves);
 	}

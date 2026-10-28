@@ -204,14 +204,21 @@ while (1) {
 	} & ToEngine = response[0]!.messages[0].message;
 
 	if (message.messageType == 'create_market') {
-		orderbooks.push({
-			bids: new Map(),
-			asks: new Map(),
-			lastTradedPrice: -1,
-			marketId: message.marketId,
-		});
+		const existing = orderbooks.find(
+			(book) => book.marketId === message.marketId,
+		);
+
+		if (!existing) {
+			orderbooks.push({
+				bids: new Map(),
+				asks: new Map(),
+				lastTradedPrice: -1,
+				marketId: message.marketId,
+			});
+		}
 
 		await publisher.xAdd('to-backend', '*', {
+			status: 'accepted',
 			loopbackId: message.loopbackId,
 		});
 	}
@@ -310,7 +317,7 @@ while (1) {
 			status: 'accepted',
 			orderId: message.orderId,
 			initialMargin: initialMargin.toFixed(),
-			result: JSON.stringify(result)
+			result: JSON.stringify(result),
 		});
 	}
 	if (message.messageType == 'cancel_order') {
