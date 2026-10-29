@@ -1,6 +1,6 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { prisma } from 'db';
+import { prisma, Prisma } from 'db';
 import Decimal from 'decimal.js';
 
 import { authMiddleware } from './middleware';
@@ -226,70 +226,72 @@ app.delete('/order', async (req, res) => {
 });
 
 app.post('/admin/market', async (req, res) => {
+	const { slug, imageUrl } = req.body ?? {};
+	if (
+		typeof slug !== 'string' ||
+		!slug.trim() ||
+		typeof imageUrl !== 'string' ||
+		!imageUrl.trim() ||
+		!URL.canParse(imageUrl.trim())
+	) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Enter valid details',
+		});
+	}
+
+	const url = new URL(imageUrl.trim());
+	if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Image URL must use HTTP or HTTPS',
+		});
+	}
+
+	const token = req.headers.token;
+
+	if (!process.env.ADMIN_SECRET) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Admin secret not available in server',
+		});
+	}
+
+	if (typeof token !== 'string' || token !== process.env.ADMIN_SECRET) {
+		return res.status(401).json({
+			status: 'error',
+			message: 'Invalid token',
+		});
+	}
+
 	try {
-		const { slug, imageUrl } = req.body ?? {};
-		if (
-			typeof slug !== 'string' ||
-			!slug.trim() ||
-			typeof imageUrl !== 'string' ||
-			!imageUrl.trim() ||
-			!URL.canParse(imageUrl.trim())
-		) {
-			return res.status(400).json({
-				status: 'error',
-				message: 'Enter valid details',
-			});
-		}
-
-		const url = new URL(imageUrl.trim());
-		if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-			return res.status(400).json({
-				status: 'error',
-				message: 'Image URL must use HTTP or HTTPS',
-			});
-		}
-
-		const token = req.headers.token;
-
-		if (!process.env.ADMIN_SECRET) {
-			return res.status(500).json({
-				status: 'error',
-				message: 'Admin secret not available in server',
-			});
-		}
-
-		if (typeof token !== 'string' || token !== process.env.ADMIN_SECRET) {
-			return res.status(401).json({
-				status: 'error',
-				message: 'Invalid token',
-			});
-		}
-
 		const response = await prisma.market.create({
 			data: {
 				slug: slug.trim(),
 				imageUrl: url.toString(),
 			},
 		});
-		if (!response) {
-			return res.status(409).json({
-				status: 'error',
-				message: 'Market slug already exists',
-			});
-		}
 
 		const marketId = response.id;
 
-		const queueLoopbackResponse = await loopback({
-			messageType: 'create_market',
-			marketId: marketId,
-		});
+		try {
+			const queueLoopbackResponse = await loopback({
+				messageType: 'create_market',
+				marketId: marketId,
+			});
 
-		if (queueLoopbackResponse.status !== 'accepted') {
-			return res.status(502).json({
+			if (queueLoopbackResponse.status !== 'accepted') {
+				return res.status(502).json({
+					status: 'error',
+					message: 'Engine did not confirm market initialization',
+					marketId,
+				});
+			}
+		} catch (e) {
+			return res.status(503).json({
 				status: 'error',
-				message: 'Engine did not create market',
-				marketId,
+				message: 'Initialization unconfirmed. Retry using the below market ID',
+				marketId: marketId,
 			});
 		}
 
@@ -299,9 +301,81 @@ app.post('/admin/market', async (req, res) => {
 			marketId: marketId,
 		});
 	} catch (e) {
+		if (
+			e instanceof Prisma.PrismaClientKnownRequestError &&
+			e.code === 'P2002'
+		) {
+			return res.status(409).json({
+				status: 'error',
+				message: 'Market slug already exists',
+			});
+		}
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal server error',
+		});
+	}
+});
+
+app.post('/admin/market/:marketId/retry', async (req, res) => {
+	const secret = process.env.ADMIN_SECRET;
+	const token = req.headers.token;
+
+	if (!secret) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Admin secret not configured',
+		});
+	}
+
+	if (typeof token !== 'string' || token !== secret) {
+		return res.status(401).json({
+			status: 'error',
+			message: 'Invalid token',
+		});
+	}
+	try {
+		const market = await prisma.market.findUnique({
+			where: { id: req.params.marketId },
+		});
+		if (!market) {
+			return res.status(404).json({
+				status: 'error',
+				message: 'Market not found',
+			});
+		}
+
+		try {
+			const reply = await loopback({
+				messageType: 'create_market',
+				marketId: market.id,
+			});
+
+			if (reply.status !== 'accepted') {
+				return res.status(502).json({
+					status: 'error',
+					message: 'Engine did not confirm market initialization',
+					marketId: market.id,
+				});
+			}
+		} catch (e) {
+			return res.status(503).json({
+				status: 'error',
+				message: 'Error while creating market',
+				marketId: market.id,
+			});
+		}
+
+		return res.status(200).json({
+			status: 'success',
+			message: 'Market initialized in engine',
+			marketId: market.id,
+		});
+	} catch (e) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Internal server error',
+			error: e,
 		});
 	}
 });
