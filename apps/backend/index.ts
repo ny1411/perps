@@ -17,6 +17,10 @@ function addDecimalStrings(balance: string, depositAmount: string) {
 	return new Money(balance).plus(depositAmount).toFixed();
 }
 
+function positiveStringCheck(num: string) {
+	return num || typeof num === 'string' || /^\d+(\.\d+)?$/.test(num);
+}
+
 app.post('/signup', async (req, res) => {
 	try {
 		const { username, email, password } = req.body;
@@ -121,12 +125,7 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 	try {
 		const userId: string = req.userId!;
 		const { amount } = req.body;
-		if (
-			!amount ||
-			typeof amount !== 'string' ||
-			!/^\d+(\.\d+)?$/.test(amount) ||
-			!new Money(amount).gt(0)
-		) {
+		if (!positiveStringCheck(amount) || !new Money(amount).gt(0)) {
 			return res.status(400).json({
 				status: 'error',
 				message: 'Enter a valid positive number for amount',
@@ -172,7 +171,27 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 app.post('/order', authMiddleware, async (req, res) => {
 	try {
 		const userId: string = req.userId!;
+
 		const { marketId, orderType, price, side, qty, leverage } = req.body;
+		if (
+			!marketId ||
+			typeof marketId !== 'string' ||
+			!orderType ||
+			(orderType !== 'limit' && orderType !== 'market') ||
+			!positiveStringCheck(price) ||
+			!new Money(price).gt(0) ||
+			!side ||
+			(side !== 'buy' && side !== 'sell') ||
+			!positiveStringCheck(qty) ||
+			!new Money(qty).gt(0) ||
+			!positiveStringCheck(leverage) ||
+			!new Money(leverage).gte(1)
+		) {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Enter complete details',
+			});
+		}
 		const orderId: string = 'order-' + Math.random();
 
 		const queueLoopbackResponse = await loopback({
