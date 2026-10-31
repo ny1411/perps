@@ -25,6 +25,19 @@ export type ToEngine =
 			marketId: string;
 	  };
 
+type CreateOrder = {
+	messageType: 'create_order';
+	userId: string;
+	orderId: string;
+	marketId: string;
+	side: 'buy' | 'sell';
+	qty: string;
+	leverage?: string;
+};
+
+export type CreateOrderCommand = CreateOrder &
+	({ type: 'limit'; price: string } | { type: 'market'; price?: never });
+
 type MatchFill = {
 	marketId: string;
 	makerId: string;
