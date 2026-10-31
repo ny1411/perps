@@ -1,4 +1,8 @@
-import express from 'express';
+import express, {
+	type Request,
+	type Response,
+	type NextFunction,
+} from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma, Prisma } from 'db';
 import Decimal from 'decimal.js';
@@ -11,6 +15,25 @@ const JWT_SECRET = process.env.PUBLIC_JWT_SECRET;
 const app = express();
 app.use(express.json());
 
+app.use((req, res, next) => {
+	if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+		return next();
+	}
+
+	if (
+		req.body === null ||
+		typeof req.body !== 'object' ||
+		Array.isArray(req.body)
+	) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Request body must be a JSON object',
+		});
+	}
+
+	next();
+});
+
 const Money = Decimal.clone({ precision: 40 });
 
 function addDecimalStrings(balance: string, depositAmount: string) {
@@ -18,7 +41,7 @@ function addDecimalStrings(balance: string, depositAmount: string) {
 }
 
 function positiveStringCheck(num: string) {
-	return num || typeof num === 'string' || /^\d+(\.\d+)?$/.test(num);
+	return typeof num === 'string' && /^\d+(\.\d+)?$/.test(num);
 }
 
 app.post('/signup', async (req, res) => {
@@ -206,10 +229,15 @@ app.post('/order', authMiddleware, async (req, res) => {
 			orderId: orderId,
 		});
 
-		if (queueLoopbackResponse.status === 'rejected') {
-			return res.status(400).json({
+		if (
+			queueLoopbackResponse.status !== 'accepted' ||
+			!queueLoopbackResponse.result ||
+			queueLoopbackResponse.orderId !== orderId ||
+			typeof queueLoopbackResponse.initialMargin !== 'string'
+		) {
+			return res.status(502).json({
 				status: 'error',
-				message: queueLoopbackResponse.message,
+				message: 'Invalid order response from engine',
 			});
 		}
 
@@ -411,6 +439,21 @@ async function liqudationChecks(asset: string, price: number) {}
 async function onPriceUpdateFromBinance(asset: string, price: number) {
 	liqudationChecks(asset, price);
 }
+
+app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+	if (
+		error instanceof SyntaxError &&
+		'type' in error &&
+		error.type === 'entity.parse.failed'
+	) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Malformed JSON body',
+		});
+	}
+
+	next(error);
+});
 
 app.listen(3000, () => {
 	console.log('Backend started at port 3000');
