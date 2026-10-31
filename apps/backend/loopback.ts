@@ -1,4 +1,4 @@
-import type { ToEngine, EngineReply } from 'commons';
+import type { ToEngine, EngineReply, Result } from 'commons';
 import { createClient } from 'redis';
 
 const client = await createClient()
@@ -14,6 +14,10 @@ const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
 await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
 	MKSTREAM: true,
 });
+
+type EngineWireReply = Omit<EngineReply, 'result'> & {
+	result?: string;
+};
 
 export function loopback(message: ToEngine) {
 	return new Promise<EngineReply>((resolve, reject) => {
@@ -61,24 +65,37 @@ async function main() {
 			continue;
 		}
 
-		const message: EngineReply = response[0]!.messages[0].message;
+		const entry = response[0]!.messages[0]!;
+		if (!entry) continue;
 
-		// if message.loopbackId exist in loopbackResolves, call resolve and then delete it
-		const savedResponse = loopbackResolves.get(message.loopbackId);
-		if (savedResponse) {
-			savedResponse(message);
+		try {
+			const rawMessage = entry.message as EngineWireReply;
+			const message: EngineReply = {
+				...rawMessage,
+				result:
+					rawMessage.result === undefined
+						? undefined
+						: (JSON.parse(rawMessage.result) as Result),
+			};
+
+			// if message.loopbackId exist in loopbackResolves, call resolve and then delete it
+			const savedResolve = loopbackResolves.get(message.loopbackId);
+			if (savedResolve) {
+				savedResolve(message);
+			}
+			loopbackResolves.delete(message.loopbackId);
+
+			await (
+				await subscriber
+			).xAck('to-backend', BACKEND_CONSUMER_GROUP_ID, entry.id);
+
+			console.log(loopbackResolves);
+		} catch (e) {
+			console.error('failed to handle engine reply', {
+				entryId: entry.id,
+				error: e,
+			});
 		}
-		loopbackResolves.delete(message.loopbackId);
-
-		await (
-			await subscriber
-		).xAck(
-			'to-backend',
-			BACKEND_CONSUMER_GROUP_ID,
-			response[0]!.messages[0]!.id,
-		);
-
-		console.log(loopbackResolves);
 	}
 }
 
