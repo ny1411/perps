@@ -37,7 +37,7 @@ type MatchFill = {
 
 export type Result = {
 	orderId: string;
-	status: 'Open' | 'Partially Filled' | 'Filled';
+	status: 'Open' | 'PartiallyFilled' | 'Filled';
 	filledQty: string;
 	remainingQty: string;
 	fills: MatchFill[];
