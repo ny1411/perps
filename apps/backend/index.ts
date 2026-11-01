@@ -9,6 +9,7 @@ import Decimal from 'decimal.js';
 
 import { authMiddleware } from './middleware';
 import { loopback } from './loopback';
+import type { CreateOrderCommand } from 'commons';
 
 const JWT_SECRET = process.env.PUBLIC_JWT_SECRET;
 
@@ -201,8 +202,6 @@ app.post('/order', authMiddleware, async (req, res) => {
 			typeof marketId !== 'string' ||
 			!orderType ||
 			(orderType !== 'limit' && orderType !== 'market') ||
-			!positiveStringCheck(price) ||
-			!new Money(price).gt(0) ||
 			!side ||
 			(side !== 'buy' && side !== 'sell') ||
 			!positiveStringCheck(qty) ||
@@ -215,19 +214,33 @@ app.post('/order', authMiddleware, async (req, res) => {
 				message: 'Enter complete details',
 			});
 		}
-		const orderId: string = 'order-' + Math.random();
 
-		const queueLoopbackResponse = await loopback({
-			messageType: 'create_order',
-			userId: userId,
-			price: price,
-			qty: qty,
-			side: side,
-			marketId: marketId,
-			type: orderType,
-			leverage: leverage,
-			orderId: orderId,
-		});
+		if (
+			orderType === 'limit' &&
+			(!positiveStringCheck(price) || !new Money(price).gt(0))
+		) {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Limit orders must have positive decimal price',
+			});
+		}
+
+		const orderId: string = 'order-' + Math.random();
+		const commonCreateOrder = {
+			messageType: 'create_order' as const,
+			userId,
+			orderId,
+			marketId,
+			side,
+			qty,
+			leverage,
+		};
+		const createOrderCommand: CreateOrderCommand =
+			orderType === 'limit'
+				? { ...commonCreateOrder, type: 'limit', price }
+				: { ...commonCreateOrder, type: 'market' };
+
+		const queueLoopbackResponse = await loopback(createOrderCommand);
 
 		if (
 			queueLoopbackResponse.status !== 'accepted' ||
