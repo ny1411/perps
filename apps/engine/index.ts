@@ -54,7 +54,7 @@ type MatchFill = {
 const orderbooks: Orderbook[] = [];
 const balances: Map<string, { available: string; locked: string }> = new Map();
 
-function matchMaker(
+function limitMatchMaker(
 	orderbook: Orderbook,
 	side: 'buy' | 'sell',
 	limitPrice: string,
@@ -62,6 +62,7 @@ function matchMaker(
 	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
 	let best: { price: string; maker: OpenOrder } | undefined;
 
+	// iterate over complete opposite orderbook to and get best price
 	for (const [price, level] of oppositeLevels) {
 		const maker = level.openOrders.find((order) =>
 			new Money(order.qty).minus(order.filledQty).gt(0),
@@ -72,8 +73,8 @@ function matchMaker(
 		const candidatePrice = new Money(price);
 		const crosses =
 			side === 'buy'
-				? candidatePrice.lte(limitPrice)
-				: candidatePrice.gte(limitPrice);
+				? candidatePrice.lte(limitPrice) // get lower
+				: candidatePrice.gte(limitPrice); // get higher
 
 		if (!crosses) continue;
 
@@ -102,7 +103,7 @@ function matchLimitOrder(
 
 	const fills: MatchFill[] = [];
 	while (new Money(incoming.qty).minus(incoming.filledQty).gt(0)) {
-		const match = matchMaker(orderbook, side, limitPrice);
+		const match = limitMatchMaker(orderbook, side, limitPrice);
 
 		if (!match) break;
 
@@ -148,6 +149,131 @@ function matchLimitOrder(
 	// unfilled remainder becomes resting liquidity
 	if (remainingQty.gt(0)) {
 		const price = new Money(limitPrice).toFixed();
+
+		const level = ownLevels.get(price) ?? {
+			availableQty: '0',
+			openOrders: [],
+		};
+
+		level.availableQty = new Money(level.availableQty)
+			.plus(remainingQty)
+			.toFixed();
+
+		// preserve original qty and cumulative filledQty.
+		level.openOrders.push(incoming);
+		ownLevels.set(price, level);
+	}
+
+	const status = remainingQty.isZero()
+		? 'Filled'
+		: new Money(incoming.filledQty).gt(0)
+			? 'PartiallyFilled'
+			: 'Open';
+
+	return {
+		orderId: incoming.originalOrderId,
+		status,
+		filledQty: incoming.filledQty,
+		remainingQty: remainingQty.toFixed(),
+		fills,
+	};
+}
+
+function marketMatchMaker(
+	orderbook: Orderbook,
+	side: 'buy' | 'sell',
+	userBalance: string,
+) {
+	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
+	let best: { price: string; maker: OpenOrder } | undefined;
+
+	// iterate over complete opposite orderbook to and get best price
+	for (const [price, level] of oppositeLevels) {
+		const maker = level.openOrders.find((order) =>
+			new Money(order.qty).minus(order.filledQty).gt(0),
+		);
+		if (!maker) continue;
+
+		// price eligibility
+		const candidatePrice = new Money(price);
+		const crosses =
+			side === 'buy'
+				? candidatePrice.lte(userBalance) // get lower
+				: candidatePrice.gte(userBalance); // get higher
+
+		if (!crosses) continue;
+
+		// price time priority
+		const isBetter =
+			!best ||
+			(side === 'buy'
+				? candidatePrice.lte(best.price)
+				: candidatePrice.gte(best.price));
+
+		if (isBetter) {
+			best = { price, maker };
+		}
+	}
+	return best;
+}
+
+function matchMarketOrder(
+	orderbook: Orderbook,
+	side: 'buy' | 'sell',
+	incoming: OpenOrder,
+	userBalance: string,
+) {
+	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
+	const ownLevels = side === 'buy' ? orderbook.bids : orderbook.asks;
+
+	const fills: MatchFill[] = [];
+	while (new Money(incoming.qty).minus(incoming.filledQty).gt(0)) {
+		const match = marketMatchMaker(orderbook, side, userBalance);
+
+		if (!match) break;
+
+		const { price, maker } = match;
+		const level = oppositeLevels.get(price)!;
+
+		// handle partial fills
+		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
+		const makerRemaining = new Money(maker.qty).minus(maker.filledQty);
+
+		const fillQty = Money.min(incomingRemaining, makerRemaining);
+
+		incoming.filledQty = new Money(incoming.filledQty).plus(fillQty).toFixed();
+		maker.filledQty = new Money(maker.filledQty).plus(fillQty).toFixed();
+
+		// book update -> remove filled orders
+		level.availableQty = new Money(level.availableQty).minus(fillQty).toFixed();
+
+		fills.push({
+			marketId: orderbook.marketId,
+			makerId: maker.userId,
+			takerId: incoming.userId,
+			makerOrderId: maker.originalOrderId,
+			takerOrderId: incoming.originalOrderId,
+			price,
+			qty: fillQty.toFixed(),
+		});
+
+		// remove fully filled orders while preserving FIFO order.
+		level.openOrders = level.openOrders.filter((order) =>
+			new Money(order.qty).minus(order.filledQty).gt(0),
+		);
+
+		if (level.openOrders.length === 0) {
+			oppositeLevels.delete(price);
+		}
+
+		orderbook.lastTradedPrice = new Money(price).toNumber();
+	}
+
+	const remainingQty = new Money(incoming.qty).minus(incoming.filledQty);
+
+	// unfilled remainder becomes resting liquidity
+	if (remainingQty.gt(0)) {
+		const price = new Money(userBalance).toFixed();
 
 		const level = ownLevels.get(price) ?? {
 			availableQty: '0',
@@ -256,70 +382,147 @@ while (1) {
 			/^\d+(\.\d+)?$/.test(value) &&
 			new Money(value).gt(0);
 
-		if (
-			message.type !== 'limit' ||
-			(message.side !== 'buy' && message.side !== 'sell') ||
-			!positiveDecimalCheck(message.price) ||
-			!positiveDecimalCheck(message.qty) ||
-			!positiveDecimalCheck(message.leverage) ||
-			new Money(message.leverage).lt(1) // check leverage < 1
-		) {
-			await rejectOrder(
-				'Use a limit order with positive decimal strings and leverage of at least 1',
-			);
-			continue;
-		}
-
 		// find the orderbook from a specific market
 		const orderbook = orderbooks.find(
 			(book) => book.marketId === message.marketId,
 		);
+
 		if (!orderbook) {
 			await rejectOrder('Market not found in engine');
 			continue;
 		}
 
-		// calculate initial margin = price * qty / leverage (using decimal.js)
-		const initialMargin = new Money(message.price)
-			.times(message.qty)
-			.div(message.leverage);
+		switch (message.type) {
+			case 'limit': {
+				if (
+					message.type !== 'limit' ||
+					(message.side !== 'buy' && message.side !== 'sell') ||
+					!positiveDecimalCheck(message.price) ||
+					!positiveDecimalCheck(message.qty) ||
+					!positiveDecimalCheck(message.leverage) ||
+					new Money(message.leverage).lt(1) // check leverage < 1
+				) {
+					await rejectOrder(
+						'Use a limit order with positive decimal strings and leverage of at least 1',
+					);
+					continue;
+				}
 
-		const balance = balances.get(message.userId);
-		if (!balance || new Money(balance.available).lt(initialMargin)) {
-			await rejectOrder('Insufficient available balance');
-			continue;
+				// calculate initial margin = price * qty / leverage (using decimal.js)
+				const initialMargin = new Money(message.price)
+					.times(message.qty)
+					.div(message.leverage);
+
+				const balance = balances.get(message.userId);
+				if (!balance || new Money(balance.available).lt(initialMargin)) {
+					await rejectOrder('Insufficient available balance');
+					continue;
+				}
+
+				const incoming: OpenOrder = {
+					userId: message.userId,
+					originalOrderId: message.orderId,
+					qty: new Money(message.qty).toFixed(),
+					filledQty: '0',
+					initialMargin: initialMargin.toFixed(),
+				};
+
+				// Reserve once, before matching. Makers already reserved their margin.
+				balance.available = new Money(balance.available)
+					.minus(initialMargin)
+					.toFixed();
+
+				balance.locked = new Money(balance.locked)
+					.plus(initialMargin)
+					.toFixed();
+
+				const result = matchLimitOrder(
+					orderbook,
+					message.side,
+					new Money(message.price).toFixed(),
+					incoming,
+				);
+
+				await publisher.xAdd('to-backend', '*', {
+					loopbackId: message.loopbackId,
+					status: 'accepted',
+					orderId: message.orderId,
+					initialMargin: initialMargin.toFixed(),
+					result: JSON.stringify(result),
+				});
+
+				break;
+			}
+
+			case 'market': {
+				if (
+					message.type !== 'market' ||
+					(message.side !== 'buy' && message.side !== 'sell') ||
+					!positiveDecimalCheck(message.qty) ||
+					!positiveDecimalCheck(message.leverage) ||
+					new Money(message.leverage).lt(1) // check leverage < 1
+				) {
+					await rejectOrder(
+						'Use a limit order with positive decimal strings and leverage of at least 1',
+					);
+					continue;
+				}
+
+				// todo: remove it or implement lowest/highest price search according to buy/sell
+				// calculate initial margin = price * qty / leverage (using decimal.js)
+				const initialMargin = new Money()
+					.times(message.qty)
+					.div(message.leverage);
+
+				const balance = balances.get(message.userId);
+				if (!balance || new Money(balance.available).lt(initialMargin)) {
+					await rejectOrder('Insufficient available balance');
+					continue;
+				}
+
+				const incoming: OpenOrder = {
+					userId: message.userId,
+					originalOrderId: message.orderId,
+					qty: new Money(message.qty).toFixed(),
+					filledQty: '0',
+					initialMargin: initialMargin.toFixed(),
+				};
+
+				// Reserve once, before matching. Makers already reserved their margin.
+				balance.available = new Money(balance.available)
+					.minus(initialMargin)
+					.toFixed();
+
+				balance.locked = new Money(balance.locked)
+					.plus(initialMargin)
+					.toFixed();
+
+				const result = matchMarketOrder(
+					orderbook,
+					message.side,
+					incoming,
+					balance.available,
+				);
+
+				await publisher.xAdd('to-backend', '*', {
+					loopbackId: message.loopbackId,
+					status: 'accepted',
+					orderId: message.orderId,
+					initialMargin: initialMargin.toFixed(),
+					result: JSON.stringify(result),
+				});
+				break;
+			}
+
+			default: {
+				await rejectOrder('Unsupported order type');
+				break;
+			}
 		}
-
-		const incoming: OpenOrder = {
-			userId: message.userId,
-			originalOrderId: message.orderId,
-			qty: new Money(message.qty).toFixed(),
-			filledQty: '0',
-			initialMargin: initialMargin.toFixed(),
-		};
-
-		// Reserve once, before matching. Makers already reserved their margin.
-		balance.available = new Money(balance.available)
-			.minus(initialMargin)
-			.toFixed();
-
-		balance.locked = new Money(balance.locked).plus(initialMargin).toFixed();
-
-		const result = matchLimitOrder(
-			orderbook,
-			message.side,
-			new Money(message.price).toFixed(),
-			incoming,
-		);
-
-		await publisher.xAdd('to-backend', '*', {
-			loopbackId: message.loopbackId,
-			status: 'accepted',
-			orderId: message.orderId,
-			initialMargin: initialMargin.toFixed(),
-			result: JSON.stringify(result),
-		});
 	}
 	if (message.messageType == 'cancel_order') {
 	}
+
+	const entry = response[0]!.messages[0]!;
+	await client.xAck('engine', 'engine', entry.id);
 }
