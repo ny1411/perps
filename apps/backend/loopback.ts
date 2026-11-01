@@ -9,8 +9,8 @@ const subscriber = createClient().connect();
 
 const loopbackResolves = new Map<string, (reply: EngineReply) => void>();
 
+// create group to send engine result to backend
 const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
-
 await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
 	MKSTREAM: true,
 });
@@ -21,10 +21,11 @@ type EngineWireReply = Omit<EngineReply, 'result'> & {
 
 export function loopback(message: ToEngine) {
 	return new Promise<EngineReply>((resolve, reject) => {
-		const loopbackId = Math.random().toString();
-
 		// save id to map
+		const loopbackId = Math.random().toString();
 		loopbackResolves.set(loopbackId, resolve);
+
+		// send data to engine via queue
 		client
 			.xAdd('engine', '*', { loopbackId, ...message })
 			.then(() => {})
@@ -32,10 +33,12 @@ export function loopback(message: ToEngine) {
 				loopbackResolves.delete(loopbackId);
 				reject(error);
 			});
+
+		// remove id if engine reply did not arrive after 10s
 		setTimeout(() => {
 			if (loopbackResolves.get(loopbackId)) {
 				reject(new Error('Engine did not respond within 10 seconds'));
-				loopbackResolves.delete(loopbackId); // remove id if unused for 10s
+				loopbackResolves.delete(loopbackId);
 			}
 		}, 10000);
 	});
@@ -43,6 +46,7 @@ export function loopback(message: ToEngine) {
 
 async function main() {
 	while (1) {
+		// read from queue
 		const response = await (
 			await subscriber
 		).xReadGroup(
@@ -69,7 +73,10 @@ async function main() {
 		if (!entry) continue;
 
 		try {
+			// save engine reply
 			const rawMessage = entry.message as EngineWireReply;
+
+			// add result to engine reply
 			const message: EngineReply = {
 				...rawMessage,
 				result:
