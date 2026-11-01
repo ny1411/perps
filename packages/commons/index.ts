@@ -6,12 +6,12 @@ export type ToEngine =
 	  }
 	| {
 			messageType: 'create_order';
-			price: string;
+			price?: string;
 			qty: string;
 			side: 'buy' | 'sell';
 			marketId: string;
 			type: 'limit' | 'market';
-			leverage: string;
+			leverage?: string;
 			orderId: string;
 			userId: string;
 	  }
