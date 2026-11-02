@@ -55,6 +55,21 @@ type MatchFill = {
 const orderbooks: Orderbook[] = [];
 const balances: Map<string, { available: string; locked: string }> = new Map();
 
+function getSortedPrices(
+	levels: Map<string, Bid>,
+	takerSide: 'buy' | 'sell',
+): string[] {
+	return [...levels.keys()].sort((a, b) => {
+		const priceA = new Money(a);
+		const priceB = new Money(b);
+
+		// buy - low to high, sell - high to low
+		return takerSide === 'buy'
+			? priceA.comparedTo(priceB)
+			: priceB.comparedTo(priceA);
+	});
+}
+
 function limitMatchMaker(
 	orderbook: Orderbook,
 	side: 'buy' | 'sell',
@@ -64,7 +79,9 @@ function limitMatchMaker(
 	let best: { price: string; maker: OpenOrder } | undefined;
 
 	// iterate over complete opposite orderbook to and get best price
-	for (const [price, level] of oppositeLevels) {
+	for (const price of getSortedPrices(oppositeLevels, side)) {
+		const level = oppositeLevels.get(price)!;
+
 		const maker = level.openOrders.find((order) =>
 			new Money(order.qty).minus(order.filledQty).gt(0),
 		);
@@ -191,7 +208,9 @@ function marketMatchMaker(
 	let best: { price: string; maker: OpenOrder } | undefined;
 
 	// iterate over complete opposite orderbook to and get best price
-	for (const [price, level] of oppositeLevels) {
+	for (const price of getSortedPrices(oppositeLevels, side)) {
+		const level = oppositeLevels.get(price)!;
+
 		const maker = level.openOrders.find((order) =>
 			new Money(order.qty).minus(order.filledQty).gt(0),
 		);
