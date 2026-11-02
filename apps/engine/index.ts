@@ -233,6 +233,8 @@ async function matchMarketOrder(
 	const ownLevels = side === 'buy' ? orderbook.bids : orderbook.asks;
 
 	const fills: MatchFill[] = [];
+	let initialMargin = new Money(0);
+
 	while (new Money(incoming.qty).minus(incoming.filledQty).gt(0)) {
 		const match = marketMatchMaker(
 			orderbook,
@@ -247,23 +249,24 @@ async function matchMarketOrder(
 		const { price, maker } = match;
 		const level = oppositeLevels.get(price)!;
 
-		// todo: remove it or implement lowest/highest price search according to buy/sell
 		// calculate initial margin = price * qty / leverage (using decimal.js)
-		const initialMargin = new Money(price).times(incoming.qty).div(leverage);
+		const fillMargin = new Money(price).times(incoming.qty).div(leverage);
+		initialMargin = initialMargin.plus(fillMargin);
 
 		const balance = userBalance;
-		if (!balance || new Money(balance.available).lt(initialMargin)) {
+		if (!balance || new Money(balance.available).lt(fillMargin)) {
 			const result = 'Insufficient available balance';
 			return {
+				initialMargin: fillMargin,
 				result: result,
 			};
 		}
 		// Reserve once, before matching. Makers already reserved their margin.
 		balance.available = new Money(balance.available)
-			.minus(initialMargin)
+			.minus(fillMargin)
 			.toFixed();
 
-		balance.locked = new Money(balance.locked).plus(initialMargin).toFixed();
+		balance.locked = new Money(balance.locked).plus(fillMargin).toFixed();
 
 		// handle partial fills
 		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
@@ -331,6 +334,7 @@ async function matchMarketOrder(
 		filledQty: incoming.filledQty,
 		remainingQty: remainingQty.toFixed(),
 		fills,
+		initialMargin: initialMargin.toFixed(),
 	};
 }
 
@@ -527,7 +531,7 @@ while (1) {
 					loopbackId: message.loopbackId,
 					status: 'accepted',
 					orderId: message.orderId,
-					initialMargin: initialMargin, // change to initialMargin from matchmatking
+					initialMargin: result.initialMargin,
 					result: JSON.stringify(result),
 				});
 				break;
