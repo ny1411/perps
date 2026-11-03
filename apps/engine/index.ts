@@ -268,15 +268,20 @@ async function matchMarketOrder(
 		const { price, maker } = match;
 		const level = oppositeLevels.get(price)!;
 
+		// handle partial fills
+		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
+		const makerRemaining = new Money(maker.qty).minus(maker.filledQty);
+		const fillQty = Money.min(incomingRemaining, makerRemaining);
+
 		// calculate initial margin = price * qty / leverage (using decimal.js)
-		const fillMargin = new Money(price).times(incoming.qty).div(leverage);
+		const fillMargin = new Money(price).times(fillQty).div(leverage);
 		initialMargin = initialMargin.plus(fillMargin);
 
 		const balance = userBalance;
 		if (!balance || new Money(balance.available).lt(fillMargin)) {
 			const result = 'Insufficient available balance';
 			return {
-				initialMargin: fillMargin,
+				initialMargin: initialMargin,
 				result: result,
 			};
 		}
@@ -286,12 +291,6 @@ async function matchMarketOrder(
 			.toFixed();
 
 		balance.locked = new Money(balance.locked).plus(fillMargin).toFixed();
-
-		// handle partial fills
-		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
-		const makerRemaining = new Money(maker.qty).minus(maker.filledQty);
-
-		const fillQty = Money.min(incomingRemaining, makerRemaining);
 
 		incoming.filledQty = new Money(incoming.filledQty).plus(fillQty).toFixed();
 		maker.filledQty = new Money(maker.filledQty).plus(fillQty).toFixed();
@@ -545,7 +544,9 @@ while (1) {
 
 				if (result.result) {
 					await rejectOrder(result);
+					continue;
 				}
+
 				await publisher.xAdd('to-backend', '*', {
 					loopbackId: message.loopbackId,
 					status: 'accepted',
