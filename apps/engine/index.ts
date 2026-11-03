@@ -216,14 +216,22 @@ function marketMatchMaker(
 		);
 		if (!maker) continue;
 
-		// price eligibility
-		const candidatePrice = new Money(price)
-			.times(new Money(incoming.qty).minus(incoming.filledQty))
-			.div(leverage);
+		// price eligibility with 2.5% slippage
+		const bestAskPrice = new Money(getSortedPrices(orderbook.asks, 'buy')[0]!);
+		const bestBidPrice = new Money(getSortedPrices(orderbook.bids, 'sell')[0]!);
+		const referencePrice = bestBidPrice.plus(bestAskPrice).div(2);
+		const slippage = new Money('0.025');
+
+		const priceBound =
+			side === 'buy'
+				? referencePrice.times(new Money(1).plus(slippage))
+				: referencePrice.times(new Money(1).minus(slippage));
+
+		const candidatePrice = new Money(price);
 		const crosses =
 			side === 'buy'
-				? candidatePrice.lte(userBalance) // get lower
-				: candidatePrice.gte(userBalance); // get higher
+				? candidatePrice.lte(priceBound) // get lower
+				: candidatePrice.gte(priceBound); // get higher
 
 		if (!crosses) continue;
 
