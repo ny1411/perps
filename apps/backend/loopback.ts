@@ -85,6 +85,14 @@ async function main() {
 						: (JSON.parse(rawMessage.result) as Result),
 			};
 
+			if (
+				!message.status ||
+				message.status === 'rejected' ||
+				message.status !== 'accepted'
+			) {
+				throw new Error('Engine did not update user balance');
+			}
+
 			// if message.loopbackId exist in loopbackResolves, call resolve and then delete it
 			const savedResolve = loopbackResolves.get(message.loopbackId);
 			if (savedResolve) {

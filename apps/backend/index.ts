@@ -109,7 +109,6 @@ app.post('/signin', async (req, res) => {
 		const targetUser = await prisma.user.findFirst({
 			where: {
 				username,
-				password,
 			},
 		});
 
@@ -121,9 +120,9 @@ app.post('/signin', async (req, res) => {
 		}
 
 		if (password !== targetUser.password) {
-			return res.status(400).json({
+			return res.status(404).json({
 				status: 'error',
-				message: 'Invalid password',
+				message: 'User not found',
 			});
 		}
 
@@ -167,16 +166,60 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 		const prevBalance = userData.balance;
 		const newBalance = addDecimalStrings(prevBalance, amount);
 
-		const response = await prisma.user.update({
-			where: { id: userId },
-			data: { balance: newBalance },
-		});
+		try {
+			const response = await loopback({
+				messageType: 'onramp',
+				userId: userId,
+				amount: newBalance,
+			});
 
-		const queueLoopbackResponse = await loopback({
-			messageType: 'onramp',
-			userId: userId,
-			amount: newBalance,
-		});
+			if (response.status === 'rejected') {
+				return res.status(422).json({
+					status: 'error',
+					message: response.message ?? 'Engine rejected the deposit',
+				});
+			}
+
+			if (response.status !== 'accepted') {
+				return res.status(502).json({
+					status: 'error',
+					message: 'Invalid engine response',
+				});
+			}
+			if (response.status === 'accepted') {
+				try {
+					await prisma.user.update({
+						where: { id: userId },
+						data: { balance: newBalance },
+					});
+				} catch (e) {
+					if (e instanceof Prisma.PrismaClientKnownRequestError) {
+						if (e.code === 'P2002') {
+							return res.status(409).json({
+								error: 'Unique constraint violation: Duplicate data.',
+							});
+						}
+						if (e.code === 'P2025') {
+							return res
+								.status(404)
+								.json({ error: 'The requested record was not found.' });
+						}
+					}
+
+					return res.status(400).json({
+						status: 'error',
+						message: 'Database did not respond',
+					});
+				}
+			}
+		} catch (e) {
+			const message = e instanceof Error ? e.message : 'Engine did not respond';
+
+			return res.status(400).json({
+				status: 'error',
+				message: message,
+			});
+		}
 
 		return res.status(200).json({
 			status: 'success',
@@ -186,7 +229,7 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 		console.error('Onramp failed:', e);
 		return res.status(500).json({
 			status: 'error',
-			message: 'Internal Server Error',
+			message: 'Engine unavailable',
 			error: e,
 		});
 	}
@@ -468,6 +511,10 @@ app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
 	next(error);
 });
 
-app.listen(3000, () => {
-	console.log('Backend started at port 3000');
-});
+export { app };
+
+if (import.meta.main) {
+	app.listen(3000, () => {
+		console.log('Backend started at port 3000');
+	});
+}
