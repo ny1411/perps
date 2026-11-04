@@ -390,6 +390,7 @@ while (1) {
 	} & ToEngine = response[0]!.messages[0].message;
 
 	if (message.messageType == 'create_market') {
+		console.log('Creating new market');
 		const existing = orderbooks.find(
 			(book) => book.marketId === message.marketId,
 		);
@@ -402,6 +403,7 @@ while (1) {
 				marketId: message.marketId,
 			});
 		}
+		console.log('Created new market');
 
 		await publisher.xAdd('to-backend', '*', {
 			status: 'accepted',
@@ -426,10 +428,12 @@ while (1) {
 
 		await publisher.xAdd('to-backend', '*', {
 			loopbackId: message.loopbackId,
+			status: 'accepted',
 		});
 	}
 
 	if (message.messageType == 'create_order') {
+		console.log('Engine is creating order');
 		const rejectOrder = (reason: string) =>
 			publisher.xAdd('to-backend', '*', {
 				loopbackId: message.loopbackId,
@@ -454,6 +458,7 @@ while (1) {
 
 		switch (message.type) {
 			case 'limit': {
+				console.log('Inside limit order');
 				if (
 					message.type !== 'limit' ||
 					(message.side !== 'buy' && message.side !== 'sell') ||
@@ -479,6 +484,8 @@ while (1) {
 					continue;
 				}
 
+				console.log('Sufficient balance');
+
 				const incoming: OpenOrder = {
 					userId: message.userId,
 					originalOrderId: message.orderId,
@@ -496,12 +503,16 @@ while (1) {
 					.plus(initialMargin)
 					.toFixed();
 
+				console.log('Started orders matchmaking');
+
 				const result = matchLimitOrder(
 					orderbook,
 					message.side,
 					new Money(message.price).toFixed(),
 					incoming,
 				);
+
+				console.log('Order status:', result.status);
 
 				await publisher.xAdd('to-backend', '*', {
 					loopbackId: message.loopbackId,
@@ -515,6 +526,8 @@ while (1) {
 			}
 
 			case 'market': {
+				console.log('Inside market order');
+
 				if (
 					message.type !== 'market' ||
 					(message.side !== 'buy' && message.side !== 'sell') ||
@@ -542,6 +555,8 @@ while (1) {
 					leverage: message.leverage,
 				};
 
+				console.log('Started orders matchmaking');
+
 				const result: any = matchMarketOrder(
 					orderbook,
 					message.side,
@@ -549,6 +564,8 @@ while (1) {
 					balance,
 					message.leverage,
 				);
+
+				console.log('Order status:', result.status);
 
 				if (result.result) {
 					await rejectOrder(result);

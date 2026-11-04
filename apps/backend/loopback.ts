@@ -7,7 +7,10 @@ const client = await createClient()
 
 const subscriber = createClient().connect();
 
-const loopbackResolves = new Map<string, (reply: EngineReply) => void>();
+const loopbackResolves = new Map<
+	string,
+	{ resolve: (reply: EngineReply) => void; reject: (error: Error) => void }
+>();
 
 // create group to send engine result to backend
 const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
@@ -23,7 +26,7 @@ export function loopback(message: ToEngine) {
 	return new Promise<EngineReply>((resolve, reject) => {
 		// save id to map
 		const loopbackId = Math.random().toString();
-		loopbackResolves.set(loopbackId, resolve);
+		loopbackResolves.set(loopbackId, { resolve, reject });
 
 		// send data to engine via queue
 		client
@@ -31,14 +34,17 @@ export function loopback(message: ToEngine) {
 			.then(() => {})
 			.catch((error) => {
 				loopbackResolves.delete(loopbackId);
-				reject(error);
+				reject(
+					error instanceof Error ? error : new Error('Failed to send message to engine'),
+				);
 			});
 
 		// remove id if engine reply did not arrive after 10s
 		setTimeout(() => {
-			if (loopbackResolves.get(loopbackId)) {
-				reject(new Error('Engine did not respond within 10 seconds'));
+			const pending = loopbackResolves.get(loopbackId);
+			if (pending) {
 				loopbackResolves.delete(loopbackId);
+				pending.reject(new Error('Engine did not respond within 10 seconds'));
 			}
 		}, 10000);
 	});
@@ -77,7 +83,7 @@ async function main() {
 			const rawMessage = entry.message as EngineWireReply;
 
 			// add result to engine reply
-			const message: EngineReply = {
+			const message = {
 				...rawMessage,
 				result:
 					rawMessage.result === undefined
@@ -85,20 +91,15 @@ async function main() {
 						: (JSON.parse(rawMessage.result) as Result),
 			};
 
-			if (
-				!message.status ||
-				message.status === 'rejected' ||
-				message.status !== 'accepted'
-			) {
-				throw new Error('Engine did not update user balance');
+			const pending = loopbackResolves.get(message.loopbackId);
+			if (pending) {
+				if (message.status !== 'accepted' && message.status !== 'rejected') {
+					pending.reject(new Error('Engine returned an invalid response status'));
+				} else {
+					pending.resolve(message as EngineReply);
+				}
+				loopbackResolves.delete(message.loopbackId);
 			}
-
-			// if message.loopbackId exist in loopbackResolves, call resolve and then delete it
-			const savedResolve = loopbackResolves.get(message.loopbackId);
-			if (savedResolve) {
-				savedResolve(message);
-			}
-			loopbackResolves.delete(message.loopbackId);
 
 			await (
 				await subscriber
