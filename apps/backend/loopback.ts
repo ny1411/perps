@@ -29,23 +29,37 @@ export function loopback(message: ToEngine) {
 		loopbackResolves.set(loopbackId, { resolve, reject });
 
 		// send data to engine via queue
+		let streamEntryId: string | undefined;
 		client
 			.xAdd('engine', '*', { loopbackId, ...message })
-			.then(() => {})
+			.then((id) => {
+				streamEntryId = id;
+			})
 			.catch((error) => {
 				loopbackResolves.delete(loopbackId);
 				reject(
-					error instanceof Error ? error : new Error('Failed to send message to engine'),
+					error instanceof Error
+						? error
+						: new Error('Failed to send message to engine'),
 				);
 			});
 
 		// remove id if engine reply did not arrive after 10s
 		setTimeout(() => {
 			const pending = loopbackResolves.get(loopbackId);
+			if (!pending) return;
+
+			console.log('1');
 			if (pending) {
 				loopbackResolves.delete(loopbackId);
 				pending.reject(new Error('Engine did not respond within 10 seconds'));
 			}
+			console.log('2');
+
+			if (streamEntryId) {
+				void client.xDel('engine', streamEntryId).catch(console.error);
+			}
+			console.log('2');
 		}, 10000);
 	});
 }
@@ -94,7 +108,9 @@ async function main() {
 			const pending = loopbackResolves.get(message.loopbackId);
 			if (pending) {
 				if (message.status !== 'accepted' && message.status !== 'rejected') {
-					pending.reject(new Error('Engine returned an invalid response status'));
+					pending.reject(
+						new Error('Engine returned an invalid response status'),
+					);
 				} else {
 					pending.resolve(message as EngineReply);
 				}
