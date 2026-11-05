@@ -6,7 +6,14 @@ export function authMiddleware(
 	res: Response,
 	next: NextFunction,
 ) {
-	const token = req.headers.token as string;
+	const token = typeof req.headers.token === 'string' ? req.headers.token : null;
+
+	if (!token) {
+		return res.status(401).json({
+			status: 'error',
+			message: 'Unauthorized',
+		});
+	}
 
 	try {
 		const decoded = jwt.verify(
@@ -16,18 +23,17 @@ export function authMiddleware(
 
 		if (decoded.userId) {
 			req.userId = String(decoded.userId);
-			next();
-		} else {
-			return res.status(403).json({
-				status: 'error',
-				message: 'Incorrect token',
-			});
+			return next();
 		}
-	} catch (e) {
-		console.error('Authentication failed:', e);
-		return res.status(500).json({
+
+		return res.status(401).json({
 			status: 'error',
-			message: 'Internal Server Error',
+			message: 'Unauthorized',
+		});
+	} catch (e) {
+		return res.status(401).json({
+			status: 'error',
+			message: 'Unauthorized',
 		});
 	}
 }
