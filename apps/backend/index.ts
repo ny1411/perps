@@ -483,6 +483,74 @@ app.post('/admin/market/:marketId/retry', async (req, res) => {
 	}
 });
 
+app.post('/admin/markets/launch', async (req, res) => {
+	const { marketId } = req.body;
+	if (typeof marketId !== 'string' || !marketId.trim()) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Enter valid details',
+		});
+	}
+
+	const token = req.headers.token;
+	if (!process.env.ADMIN_SECRET) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Admin secret not available in server',
+		});
+	}
+
+	if (typeof token !== 'string' || token !== process.env.ADMIN_SECRET) {
+		return res.status(401).json({
+			status: 'error',
+			message: 'Invalid token',
+		});
+	}
+
+	try {
+		const response = await prisma.market.findFirst({
+			where: { id: marketId },
+		});
+		if (!response) {
+			return res.status(404).json({
+				status: 'error',
+				message: 'Market not found',
+			});
+		}
+		
+		try {
+			const queueLoopbackResponse = await loopback({
+				messageType: 'create_market',
+				marketId: marketId,
+			});
+
+			if (queueLoopbackResponse.status !== 'accepted') {
+				return res.status(502).json({
+					status: 'error',
+					message: 'Engine did not confirm market initialization',
+					marketId,
+				});
+			}
+		} catch (e) {
+			return res.status(503).json({
+				status: 'error',
+				message: 'Initialization unconfirmed. Retry using the below market ID',
+				marketId: marketId,
+			});
+		}
+
+		return res.status(200).json({
+			status: 'success',
+			message: 'Market initialized. Orderbook is now open to accept new orders',
+		});
+	} catch (e) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Internal Server Error',
+		});
+	}
+});
+
 app.get('/equity/available', (req, res) => {});
 app.get('/positions/open/:marketId', (req, res) => {});
 app.get('/positions/closed/:marketId', (req, res) => {});
