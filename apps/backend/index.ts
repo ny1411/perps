@@ -517,7 +517,7 @@ app.post('/admin/markets/launch', async (req, res) => {
 				message: 'Market not found',
 			});
 		}
-		
+
 		try {
 			const queueLoopbackResponse = await loopback({
 				messageType: 'create_market',
@@ -536,6 +536,43 @@ app.post('/admin/markets/launch', async (req, res) => {
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
 				marketId: marketId,
+			});
+		}
+
+		try {
+			const users = await prisma.user.findMany({
+				select: {
+					id: true,
+					balance: true,
+				},
+			});
+			for (const user of users) {
+				try {
+					const queueLoopbackResponse = await loopback({
+						messageType: 'onramp',
+						userId: user.id,
+						amount: user.balance,
+					});
+
+					if (queueLoopbackResponse.status !== 'accepted') {
+						return res.status(502).json({
+							status: 'error',
+							message: 'Engine did not confirm user balance initialization',
+							marketId,
+						});
+					}
+				} catch (e) {
+					return res.status(503).json({
+						status: 'error',
+						message:
+							'Initialization unconfirmed. Retry using the below market ID',
+					});
+				}
+			}
+		} catch (e) {
+			return res.status(403).json({
+				status: 'error',
+				message: 'Unable to fetch users from database',
 			});
 		}
 
