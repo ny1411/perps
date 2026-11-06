@@ -238,6 +238,12 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 app.post('/order', authMiddleware, async (req, res) => {
 	try {
 		const userId: string = req.userId!;
+		if (!userId) {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Unauthorized access',
+			});
+		}
 
 		const { marketId, orderType, price, side, qty, leverage } = req.body;
 		if (
