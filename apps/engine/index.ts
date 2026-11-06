@@ -287,10 +287,8 @@ async function matchMarketOrder(
 
 		const balance = userBalance;
 		if (!balance || new Money(balance.available).lt(fillMargin)) {
-			const result = 'Insufficient available balance';
 			return {
-				initialMargin: initialMargin,
-				result: result,
+				error: 'Insufficient available balance',
 			};
 		}
 		// Reserve once, before matching. Makers already reserved their margin.
@@ -557,7 +555,7 @@ while (1) {
 
 				console.log('Started orders matchmaking');
 
-				const result: any = matchMarketOrder(
+				const result: any = await matchMarketOrder(
 					orderbook,
 					message.side,
 					incoming,
@@ -565,10 +563,21 @@ while (1) {
 					message.leverage,
 				);
 
+				if ('error' in result) {
+					await rejectOrder(result.error);
+					continue;
+				}
+
 				console.log('Order status:', result.status);
 
-				if (result.result) {
-					await rejectOrder(result);
+				if (
+					!result ||
+					typeof result.status !== 'string' ||
+					typeof result.initialMargin !== 'string'
+				) {
+					await rejectOrder(
+						'Engine failed to produce a valid market-order result',
+					);
 					continue;
 				}
 

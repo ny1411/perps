@@ -285,6 +285,13 @@ app.post('/order', authMiddleware, async (req, res) => {
 
 		const queueLoopbackResponse = await loopback(createOrderCommand);
 
+		if (queueLoopbackResponse.status === 'rejected') {
+			return res.status(422).json({
+				status: 'error',
+				message: queueLoopbackResponse.message ?? 'Engine rejected the order',
+			});
+		}
+
 		if (
 			queueLoopbackResponse.status !== 'accepted' ||
 			!queueLoopbackResponse.result ||

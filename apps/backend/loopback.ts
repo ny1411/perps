@@ -49,17 +49,14 @@ export function loopback(message: ToEngine) {
 			const pending = loopbackResolves.get(loopbackId);
 			if (!pending) return;
 
-			console.log('1');
 			if (pending) {
 				loopbackResolves.delete(loopbackId);
 				pending.reject(new Error('Engine did not respond within 10 seconds'));
 			}
-			console.log('2');
 
 			if (streamEntryId) {
 				void client.xDel('engine', streamEntryId).catch(console.error);
 			}
-			console.log('2');
 		}, 10000);
 	});
 }
