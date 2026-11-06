@@ -2,7 +2,7 @@ import { prisma } from 'db';
 import { Router } from 'express';
 
 import { getPrismaErrorDetails } from 'db/handleErrors';
-import { sendToEngineQueue } from '../infrastructure/redis/sendToEngineQueue';
+import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEngineQueue';
 
 export const adminRoute = Router();
 

@@ -7,7 +7,7 @@ import { prisma, Prisma } from 'db';
 import { getPrismaErrorDetails } from 'db/handleErrors';
 
 import { authMiddleware } from './middleware/authMiddleware';
-import { sendToEngineQueue } from './infrastructure/redis/sendToEngineQueue';
+import { sendToEngineQueue } from './infrastructure/redis/engineQueue/sendToEngineQueue';
 import {
 	addDecimalStrings,
 	isGreaterThanZero,
