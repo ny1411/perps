@@ -387,6 +387,13 @@ while (1) {
 		loopbackId: string;
 	} & ToEngine = response[0]!.messages[0].message;
 
+	const rejectOrder = (reason: string) =>
+		publisher.xAdd('to-backend', '*', {
+			loopbackId: message.loopbackId,
+			status: 'rejected',
+			message: reason,
+		});
+
 	if (message.messageType == 'create_market') {
 		console.log('Creating new market');
 		const existing = orderbooks.find(
@@ -432,12 +439,6 @@ while (1) {
 
 	if (message.messageType == 'create_order') {
 		console.log('Engine is creating order');
-		const rejectOrder = (reason: string) =>
-			publisher.xAdd('to-backend', '*', {
-				loopbackId: message.loopbackId,
-				status: 'rejected',
-				message: reason,
-			});
 
 		const positiveDecimalCheck = (value: unknown): value is string =>
 			typeof value === 'string' &&
@@ -597,7 +598,76 @@ while (1) {
 			}
 		}
 	}
+
 	if (message.messageType == 'cancel_order') {
+		const marketId = message.marketId;
+		const orderId = message.orderId;
+		const userId = message.userId;
+
+		// find the orderbook from a specific market
+		const orderbook = orderbooks.find((book) => book.marketId === marketId);
+		if (!orderbook) {
+			await rejectOrder('Market not found in engine');
+			continue;
+		}
+
+		const balance = balances.get(message.userId);
+
+		async function removeOrder(offers: Map<string, Bid>): Promise<boolean> {
+			for (const [price, offer] of offers.entries()) {
+				const offerIndex = offer.openOrders.findIndex(
+					(order) =>
+						order.originalOrderId === orderId && order.userId === userId,
+				);
+				if (offerIndex === -1) continue;
+
+				const order = offer.openOrders[offerIndex]!;
+
+				if (!balance) {
+					console.error(
+						'Cannot cancel order: balance missing for order owner',
+						{ userId: order.userId, orderId: order.originalOrderId },
+					);
+
+					await rejectOrder(
+						'Account state inconsistent; cancellation requires review',
+					);
+					continue;
+				}
+
+				offer.openOrders.splice(offerIndex, 1);
+				if (offer.openOrders.length === 0) offers.delete(price);
+
+				const remainingQty = new Money(order.qty).minus(order.filledQty);
+				const releasedMargin = new Money(order.initialMargin ?? '0')
+					.times(remainingQty)
+					.div(order.qty);
+
+				balance.locked = new Money(balance.locked)
+					.minus(releasedMargin)
+					.toFixed();
+
+				balance.available = new Money(balance.available)
+					.plus(releasedMargin)
+					.toFixed();
+
+				return true;
+			}
+			return false;
+		}
+
+		const orderFound =
+			removeOrder(orderbook.bids) || removeOrder(orderbook.asks);
+
+		if (!orderFound) {
+			await rejectOrder('Order not found');
+			continue;
+		}
+
+		await publisher.xAdd('to-backend', '*', {
+			loopbackId: message.loopbackId,
+			status: 'accepted',
+		});
 	}
 
 	const entry = response[0]!.messages[0]!;
