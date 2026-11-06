@@ -319,20 +319,74 @@ app.post('/order', authMiddleware, async (req, res) => {
 	}
 });
 
-app.delete('/order', async (req, res) => {
+app.delete('/order', authMiddleware, async (req, res) => {
 	const userId = req.userId;
-	const { type, price, qty, market_id, side } = req.body;
-	await client.lPush(
-		'incoming-order',
-		JSON.stringify({
-			type,
-			price,
-			qty,
-			market_id,
-			side,
-			userId,
-		}),
-	);
+	if (!userId) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Unauthorized access',
+		});
+	}
+
+	try {
+		const userData = await prisma.user.findFirst({ where: { id: userId } });
+		if (!userData) {
+			return res.status(401).json({
+				status: 'error',
+				message: 'User not found',
+			});
+		}
+	} catch (e) {
+		return res.status(403).json({
+			status: 'error',
+			message: 'Unable to fetch details from database',
+		});
+	}
+
+	const { marketId, orderId } = req.body;
+	if (
+		!marketId ||
+		typeof marketId !== 'string' ||
+		!orderId ||
+		typeof orderId !== 'string' ||
+		!orderId.includes('order-')
+	) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Enter complete details',
+		});
+	}
+
+	try {
+		const queueLoopbackResponse = await loopback({
+			messageType: 'cancel_order',
+			marketId: marketId,
+			orderId: orderId,
+			userId: userId,
+		});
+		if (queueLoopbackResponse.status === 'rejected') {
+			return res.status(422).json({
+				status: 'error',
+				message: queueLoopbackResponse.message ?? 'Engine rejected the deposit',
+			});
+		}
+		if (queueLoopbackResponse.status !== 'accepted') {
+			return res.status(502).json({
+				status: 'error',
+				message: 'Invalid engine response',
+			});
+		}
+		return res.status(200).json({
+			status: 'success',
+			message: 'Order deleted successfully',
+		});
+	} catch (e) {
+		return res.status(500).json({
+			status: 'error',
+			message: 'Engine unavailable',
+			error: e,
+		});
+	}
 });
 
 app.post('/admin/market', async (req, res) => {

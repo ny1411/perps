@@ -17,6 +17,7 @@ export type ToEngine =
 	  }
 	| {
 			messageType: 'cancel_order';
+			marketId: string;
 			orderId: string;
 			userId: string;
 	  }
