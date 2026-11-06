@@ -5,6 +5,7 @@ import express, {
 } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma, Prisma } from 'db';
+import { getPrismaErrorDetails } from 'db/handleErrors';
 import Decimal from 'decimal.js';
 
 import { authMiddleware } from './middleware';
@@ -83,10 +84,10 @@ app.post('/signup', async (req, res) => {
 			id: response.id,
 		});
 	} catch (e) {
-		return res.status(500).json({
+		const { code, message } = getPrismaErrorDetails(e);
+		return res.status(code!).json({
 			status: 'error',
-			message: 'Internal Server Error',
-			error: e,
+			message: message,
 		});
 	}
 });
@@ -136,10 +137,10 @@ app.post('/signin', async (req, res) => {
 			token: token,
 		});
 	} catch (e) {
-		return res.status(500).json({
+		const { code, message } = getPrismaErrorDetails(e);
+		return res.status(code!).json({
 			status: 'error',
-			message: 'Internal Server Error',
-			error: e,
+			message: message,
 		});
 	}
 });
@@ -193,26 +194,22 @@ app.post('/onramp', authMiddleware, async (req, res) => {
 						data: { balance: newBalance },
 					});
 				} catch (e) {
-					if (e instanceof Prisma.PrismaClientKnownRequestError) {
-						if (e.code === 'P2002') {
-							return res.status(409).json({
-								error: 'Unique constraint violation: Duplicate data.',
-							});
-						}
-						if (e.code === 'P2025') {
-							return res
-								.status(404)
-								.json({ error: 'The requested record was not found.' });
-						}
-					}
-
-					return res.status(400).json({
+					const { code, message } = getPrismaErrorDetails(e);
+					return res.status(code!).json({
 						status: 'error',
-						message: 'Database did not respond',
+						message: message,
 					});
 				}
 			}
 		} catch (e) {
+			if (e instanceof Prisma.PrismaClientKnownRequestError) {
+				const { code, message } = getPrismaErrorDetails(e);
+				return res.status(code!).json({
+					status: 'error',
+					message: message,
+				});
+			}
+
 			const message = e instanceof Error ? e.message : 'Engine did not respond';
 
 			return res.status(400).json({
@@ -343,9 +340,10 @@ app.delete('/order', authMiddleware, async (req, res) => {
 			});
 		}
 	} catch (e) {
-		return res.status(403).json({
+		const { code, message } = getPrismaErrorDetails(e);
+		return res.status(code!).json({
 			status: 'error',
-			message: 'Unable to fetch details from database',
+			message: message,
 		});
 	}
 
@@ -471,18 +469,10 @@ app.post('/admin/market', async (req, res) => {
 			marketId: marketId,
 		});
 	} catch (e) {
-		if (
-			e instanceof Prisma.PrismaClientKnownRequestError &&
-			e.code === 'P2002'
-		) {
-			return res.status(409).json({
-				status: 'error',
-				message: 'Market slug already exists',
-			});
-		}
-		return res.status(500).json({
+		const { code, message } = getPrismaErrorDetails(e);
+		return res.status(code!).json({
 			status: 'error',
-			message: 'Internal server error',
+			message: message,
 		});
 	}
 });
@@ -542,10 +532,10 @@ app.post('/admin/market/:marketId/retry', async (req, res) => {
 			marketId: market.id,
 		});
 	} catch (e) {
-		return res.status(500).json({
+		const { code, message } = getPrismaErrorDetails(e);
+		return res.status(code!).json({
 			status: 'error',
-			message: 'Internal server error',
-			error: e,
+			message: message,
 		});
 	}
 });
@@ -637,9 +627,10 @@ app.post('/admin/markets/launch', async (req, res) => {
 				}
 			}
 		} catch (e) {
-			return res.status(403).json({
+			const { code, message } = getPrismaErrorDetails(e);
+			return res.status(code!).json({
 				status: 'error',
-				message: 'Unable to fetch users from database',
+				message: message,
 			});
 		}
 
@@ -648,9 +639,10 @@ app.post('/admin/markets/launch', async (req, res) => {
 			message: 'Market initialized. Orderbook is now open to accept new orders',
 		});
 	} catch (e) {
-		return res.status(500).json({
+		const { code, message } = getPrismaErrorDetails(e);
+		return res.status(code!).json({
 			status: 'error',
-			message: 'Internal Server Error',
+			message: message,
 		});
 	}
 });
