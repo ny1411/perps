@@ -1,0 +1,153 @@
+import express, {
+	type Request,
+	type Response,
+	type NextFunction,
+} from 'express';
+import { prisma, Prisma } from 'db';
+import { getPrismaErrorDetails } from 'db/handleErrors';
+
+import { authMiddleware } from './middleware/authMiddleware';
+import { sendToEngineQueue } from './infrastructure/redis/sendToEngineQueue';
+import {
+	addDecimalStrings,
+	isGreaterThanZero,
+	isPositiveDecimalString,
+} from './utils/money';
+import { authRouter } from './routes/auth';
+import { ordersRoute } from './routes/order';
+import { adminRoute } from './routes/admin';
+import { positionsRouter } from './routes/positions';
+import { requireJsonObjectBody } from './middleware/requireJsonObjectBody';
+
+/* 
+later implementation
+
+import { onPriceUpdateFromBinance } from './services/liquidationCheck.service';
+*/
+
+export function createApp() {
+	const app = express();
+
+	app.use(express.json());
+
+	app.use(requireJsonObjectBody);
+
+	app.use('/auth', authRouter);
+
+	app.post('/onramp', authMiddleware, async (req, res) => {
+		try {
+			const userId: string = req.userId!;
+			const { amount } = req.body;
+			if (!isPositiveDecimalString(amount) || !isGreaterThanZero(amount)) {
+				return res.status(400).json({
+					status: 'error',
+					message: 'Enter a valid positive number for amount',
+				});
+			}
+
+			const userData = await prisma.user.findFirst({ where: { id: userId } });
+			if (!userData) {
+				return res.status(401).json({
+					status: 'error',
+					message: 'User not found',
+				});
+			}
+
+			const prevBalance = userData.balance;
+			const newBalance = addDecimalStrings(prevBalance, amount);
+
+			try {
+				const response = await sendToEngineQueue({
+					messageType: 'onramp',
+					userId: userId,
+					amount: newBalance,
+				});
+
+				if (response.status === 'rejected') {
+					return res.status(422).json({
+						status: 'error',
+						message: response.message ?? 'Engine rejected the deposit',
+					});
+				}
+
+				if (response.status !== 'accepted') {
+					return res.status(502).json({
+						status: 'error',
+						message: 'Invalid engine response',
+					});
+				}
+				if (response.status === 'accepted') {
+					try {
+						await prisma.user.update({
+							where: { id: userId },
+							data: { balance: newBalance },
+						});
+					} catch (e) {
+						const { code, message } = getPrismaErrorDetails(e);
+						return res.status(code!).json({
+							status: 'error',
+							message: message,
+						});
+					}
+				}
+			} catch (e) {
+				if (e instanceof Prisma.PrismaClientKnownRequestError) {
+					const { code, message } = getPrismaErrorDetails(e);
+					return res.status(code!).json({
+						status: 'error',
+						message: message,
+					});
+				}
+
+				const message =
+					e instanceof Error ? e.message : 'Engine did not respond';
+
+				return res.status(400).json({
+					status: 'error',
+					message: message,
+				});
+			}
+
+			return res.status(200).json({
+				status: 'success',
+				message: 'Balance deposited successfully',
+			});
+		} catch (e) {
+			console.error('Onramp failed:', e);
+			return res.status(500).json({
+				status: 'error',
+				message: 'Engine unavailable',
+				error: e,
+			});
+		}
+	});
+
+	app.use('/orders', ordersRoute);
+
+	app.use('/admin', adminRoute);
+
+	app.use('/positions', positionsRouter);
+
+	/* 
+    later implementation
+	
+    app.get('/equity/available', (req, res) => {});
+	app.get('/fills', (req, res) => {});
+    */
+	app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+		if (
+			error instanceof SyntaxError &&
+			'type' in error &&
+			error.type === 'entity.parse.failed'
+		) {
+			return res.status(400).json({
+				status: 'error',
+				message: 'Malformed JSON body',
+			});
+		}
+
+		next(error);
+	});
+
+	return app;
+}
