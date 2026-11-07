@@ -12,3 +12,4 @@ await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
 });
 
 export const subscriber = createClient().connect();
+

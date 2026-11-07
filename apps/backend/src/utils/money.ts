@@ -1,8 +1,5 @@
-import Decimal from 'decimal.js';
+import Money from 'decimal.js';
 
-const Money = Decimal.clone({ precision: 40 });
-
-/** Parses positive decimal strings without converting through JavaScript numbers. */
 export function isPositiveDecimalString(value: unknown): value is string {
 	return typeof value === 'string' && /^\d+(\.\d+)?$/.test(value);
 }

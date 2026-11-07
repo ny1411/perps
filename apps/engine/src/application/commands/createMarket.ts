@@ -1,0 +1,30 @@
+import type { ToEngine } from 'commons';
+import { balances, orderbooks } from '../../domain/orderbook';
+import { publisher } from '../../infrastructure/redis/client';
+
+type createOrderMessage = Extract<ToEngine, { messageType: 'create_market' }>;
+
+export async function handleCreateMarket(
+	message: createOrderMessage,
+	loopbackId: string,
+) {
+	console.log('Creating new market');
+	const existing = orderbooks.find(
+		(book) => book.marketId === message.marketId,
+	);
+
+	if (!existing) {
+		orderbooks.push({
+			bids: new Map(),
+			asks: new Map(),
+			lastTradedPrice: -1,
+			marketId: message.marketId,
+		});
+	}
+	console.log('Created new market');
+
+	await publisher.xAdd('to-backend', '*', {
+		status: 'accepted',
+		loopbackId: loopbackId,
+	});
+}
