@@ -1,24 +1,30 @@
 {
-  "name": "perps-v1-boilerplate",
-  "module": "index.ts",
-  "type": "module",
-  "private": true,
-  "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
-  },
-  "dependencies": {
-    "@types/express": "^5.0.6",
-    "@types/jsonwebtoken": "^9.0.10",
-    "@types/redis": "^4.0.11",
-    "@types/ws": "^8.18.1",
-    "commons": "workspace:*",
-    "db": "workspace:*",
-    "decimal.js": "^10.6.0",
-    "express": "^5.2.1",
-    "jsonwebtoken": "^9.0.3",
-    "jwt": "^0.2.0"
-  }
+	"name": "perps-v1-boilerplate",
+	"module": "./src/index.ts",
+	"type": "module",
+	"private": true,
+	"devDependencies": {
+		"@types/bun": "^1.4.4"
+	},
+	"peerDependencies": {
+		"typescript": "^5"
+	},
+	"dependencies": {
+		"@types/express": "^5.0.6",
+		"@types/jsonwebtoken": "^9.0.10",
+		"@types/redis": "^4.0.11",
+		"@types/ws": "^8.18.1",
+		"commons": "workspace:*",
+		"db": "workspace:*",
+		"decimal.js": "^10.6.0",
+		"express": "^5.2.1",
+		"jsonwebtoken": "^9.0.3",
+		"jwt": "^0.2.0"
+	},
+	"scripts": {
+		"dev": "bun run src/index.ts",
+		"test": "bun test",
+		"test:watch": "bun test --watch",
+		"test:coverage": "bun test --coverage"
+	}
 }
