@@ -1,5 +1,5 @@
 import type { ToEngine } from 'commons';
-import { balances, orderbooks } from '../../domain/orderbook';
+import { orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
 
 type createOrderMessage = Extract<
