@@ -7,9 +7,14 @@ export const client = await createClient()
 
 // create group to send engine result to backend
 export const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
-await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
-	MKSTREAM: true,
-});
+try {
+	await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
+		MKSTREAM: true,
+	});
+} catch (e) {
+	if (!(e instanceof Error) || !e.message.includes('BUSYGROUP')) {
+		throw e;
+	}
+}
 
 export const subscriber = createClient().connect();
-

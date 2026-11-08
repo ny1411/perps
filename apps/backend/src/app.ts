@@ -8,6 +8,7 @@ import { getPrismaErrorDetails } from 'db/handleErrors';
 
 import { authMiddleware } from './middleware/authMiddleware';
 import { sendToEngineQueue } from './infrastructure/redis/engineQueue/sendToEngineQueue';
+import './infrastructure/redis/engineQueue/readFromEngineQueue';
 import {
 	addDecimalStrings,
 	isGreaterThanZero,

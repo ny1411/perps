@@ -7,9 +7,7 @@ type createOrderMessage = Extract<
 	{ messageType: 'create_market' }
 > & { loopbackId: string };
 
-export async function handleCreateMarket(
-	message: createOrderMessage,
-) {
+export async function handleCreateMarket(message: createOrderMessage) {
 	console.log('Creating new market');
 	const existing = orderbooks.find(
 		(book) => book.marketId === message.marketId,
