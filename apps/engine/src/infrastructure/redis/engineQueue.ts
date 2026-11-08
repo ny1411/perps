@@ -32,7 +32,7 @@ export async function startEngineQueue() {
 		} & ToEngine = response[0]!.messages[0].message;
 
 		try {
-			await processEngineMessage(message, message.loopbackId);
+			await processEngineMessage(message);
 			await client.xAck('engine', 'engine', entry.id);
 		} catch (e) {
 			console.error('Failed to process engine message', {

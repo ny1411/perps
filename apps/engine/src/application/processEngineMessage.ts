@@ -5,20 +5,19 @@ import { handleCancelOrder } from './commands/cancelOrder';
 import { handleCreateOrder } from './commands/createOrder';
 
 export async function processEngineMessage(
-	message: ToEngine,
-	loopbackId: string,
+	message: ToEngine & { loopbackId: string },
 ) {
 	switch (message.messageType) {
 		case 'create_market':
-			return handleCreateMarket(message, loopbackId);
+			return handleCreateMarket(message);
 
 		case 'onramp':
-			return handleOnramp(message, loopbackId);
+			return handleOnramp(message);
 
 		case 'create_order':
-			return handleCreateOrder(message, loopbackId);
+			return handleCreateOrder(message);
 
 		case 'cancel_order':
-			return handleCancelOrder(message, loopbackId);
+			return handleCancelOrder(message);
 	}
 }

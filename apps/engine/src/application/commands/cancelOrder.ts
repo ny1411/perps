@@ -6,12 +6,11 @@ import { rejectOrder } from '../../utils/rejectOrder';
 import { balances, orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
 
-type cancelOrderMessage = Extract<ToEngine, { messageType: 'cancel_order' }>;
+type cancelOrderMessage = Extract<ToEngine, { messageType: 'cancel_order' }> & {
+	loopbackId: string;
+};
 
-export async function handleCancelOrder(
-	message: cancelOrderMessage,
-	loopbackId: string,
-) {
+export async function handleCancelOrder(message: cancelOrderMessage) {
 	const marketId = message.marketId;
 	const orderId = message.orderId;
 	const userId = message.userId;
@@ -19,7 +18,7 @@ export async function handleCancelOrder(
 	// find the orderbook from a specific market
 	const orderbook = orderbooks.find((book) => book.marketId === marketId);
 	if (!orderbook) {
-		await rejectOrder('Market not found in engine', loopbackId);
+		await rejectOrder('Market not found in engine', message.loopbackId);
 		return;
 	}
 
@@ -42,7 +41,7 @@ export async function handleCancelOrder(
 
 				await rejectOrder(
 					'Account state inconsistent; cancellation requires review',
-					loopbackId,
+					message.loopbackId,
 				);
 				continue;
 			}
@@ -71,12 +70,12 @@ export async function handleCancelOrder(
 	const orderFound = removeOrder(orderbook.bids) || removeOrder(orderbook.asks);
 
 	if (!orderFound) {
-		await rejectOrder('Order not found', loopbackId);
+		await rejectOrder('Order not found', message.loopbackId);
 		return;
 	}
 
 	await publisher.xAdd('to-backend', '*', {
-		loopbackId: loopbackId,
+		loopbackId: message.loopbackId,
 		status: 'accepted',
 	});
 }

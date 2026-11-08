@@ -5,9 +5,11 @@ import { Money } from '../../utils/money';
 import { balances } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
 
-type OnrampMessage = Extract<ToEngine, { messageType: 'onramp' }>;
+type OnrampMessage = Extract<ToEngine, { messageType: 'onramp' }> & {
+	loopbackId: string;
+};
 
-export async function handleOnramp(message: OnrampMessage, loopbackId: string) {
+export async function handleOnramp(message: OnrampMessage) {
 	const balance = balances.get(message.userId);
 
 	if (balance) {
@@ -23,7 +25,7 @@ export async function handleOnramp(message: OnrampMessage, loopbackId: string) {
 	}
 
 	await publisher.xAdd('to-backend', '*', {
-		loopbackId: loopbackId,
+		loopbackId: message.loopbackId,
 		status: 'accepted',
 	});
 }

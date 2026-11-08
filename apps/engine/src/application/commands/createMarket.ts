@@ -2,11 +2,13 @@ import type { ToEngine } from 'commons';
 import { balances, orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
 
-type createOrderMessage = Extract<ToEngine, { messageType: 'create_market' }>;
+type createOrderMessage = Extract<
+	ToEngine,
+	{ messageType: 'create_market' }
+> & { loopbackId: string };
 
 export async function handleCreateMarket(
 	message: createOrderMessage,
-	loopbackId: string,
 ) {
 	console.log('Creating new market');
 	const existing = orderbooks.find(
@@ -25,6 +27,6 @@ export async function handleCreateMarket(
 
 	await publisher.xAdd('to-backend', '*', {
 		status: 'accepted',
-		loopbackId: loopbackId,
+		loopbackId: message.loopbackId,
 	});
 }
