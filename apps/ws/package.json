@@ -15,6 +15,9 @@
   },
   "dependencies": {
     "@types/axios": "^0.14.4",
-    "axios": "^1.21.1"
+    "axios": "^1.21.1",
+    "commons": "workspace:*",
+    "db": "workspace:*",
+    "redis": "^5.0.0"
   }
 }
