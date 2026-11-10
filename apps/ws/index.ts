@@ -44,6 +44,7 @@ const orderbook: Orderbook = {
 const buffer: BufferedDepthUpdate[] = [];
 let orderbookInitialized = false;
 
+const WS_PARAMS = 'depth.200ms.SOL_USDC';
 const URL = process.env.PUBLIC_BACKPACK_URL;
 if (!URL) {
 	throw new Error('PUBLIC_BACKPACK_URL is not defined');
@@ -87,13 +88,35 @@ ws.onmessage = (message) => {
 		throw new Error('Invalid message');
 	}
 
+	const type = parsedMessage.data.e;
+	const stream = parsedMessage.stream;
+	if (
+		!type ||
+		typeof type !== 'string' ||
+		type !== 'depth' ||
+		!stream ||
+		typeof stream !== 'string' ||
+		stream !== WS_PARAMS
+	) {
+		throw new Error('Incorrect web socket subscribed');
+	}
+
 	const updatedBids = parsedMessage.data.b;
 	const updatedAsks = parsedMessage.data.a;
 	const startOffset = parsedMessage.data.U;
 	const endOffset = parsedMessage.data.u;
 	const timestamp = parsedMessage.data.T;
 
-	if (!updatedBids || !startOffset || !endOffset || !timestamp) {
+	if (
+		!updatedAsks ||
+		!isPriceLevelList(updatedAsks) ||
+		!updatedBids ||
+		!isPriceLevelList(updatedBids) ||
+		!startOffset ||
+		!endOffset ||
+		!timestamp ||
+		typeof (timestamp && startOffset && endOffset) !== 'number'
+	) {
 		throw new Error('Invalid details found');
 	}
 
@@ -113,7 +136,7 @@ ws.onopen = async () => {
 	const wsResponse = ws.send(
 		JSON.stringify({
 			method: 'SUBSCRIBE',
-			params: ['depth.200ms.SOL_USDC'],
+			params: [WS_PARAMS],
 			id: 3,
 		}),
 	);
