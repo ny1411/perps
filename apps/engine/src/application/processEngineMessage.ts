@@ -3,6 +3,7 @@ import { handleOnramp } from './commands/onramp';
 import { handleCreateMarket } from './commands/createMarket';
 import { handleCancelOrder } from './commands/cancelOrder';
 import { handleCreateOrder } from './commands/createOrder';
+import { handleMarketUpdate } from './commands/marketUpdate';
 
 export async function processEngineMessage(
 	message: ToEngine & { loopbackId: string },
@@ -19,5 +20,8 @@ export async function processEngineMessage(
 
 		case 'cancel_order':
 			return handleCancelOrder(message);
+
+		case 'market_update':
+			return handleMarketUpdate(message);
 	}
 }

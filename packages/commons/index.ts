@@ -27,6 +27,12 @@ export type ToEngine =
 			wssURL: string;
 			httpsURL: string;
 			symbol: string;
+	  }
+	| {
+			messageType: 'market_update';
+			marketId: string;
+			markPrice: string;
+			updatedAt: string;
 	  };
 
 type CreateOrder = {

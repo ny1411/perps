@@ -1,12 +1,13 @@
-import axios from 'axios';
+import { prisma } from 'db';
+import { createClient } from 'redis';
 
-type PriceLevel = [price: string, quantity: string];
+type PriceLevel = [string, string];
 
-type DepthSnapshot = {
-	asks: PriceLevel[];
-	bids: PriceLevel[];
-	lastUpdateId: string;
-	timestamp: number;
+type MarketConfig = {
+	id: string;
+	slug: string;
+	wssURL: string;
+	httpsURL: string;
 };
 
 type DepthUpdate = {
@@ -23,174 +24,180 @@ type DepthUpdate = {
 	};
 };
 
-type Orderbook = {
-	asks: Map<string, string>;
-	bids: Map<string, string>;
-	lastUpdateId: number;
-};
+const clients = new Map<string, WebSocket>();
+const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-type BufferedDepthUpdate = {
-	asks: PriceLevel[];
-	bids: PriceLevel[];
-	firstUpdateId: number;
-	lastUpdateId: number;
-};
+const publisher = await createClient()
+	.on('error', (error) => console.error('Market data Redis error:', error))
+	.connect();
 
-const orderbook: Orderbook = {
-	asks: new Map(),
-	bids: new Map(),
-	lastUpdateId: 0,
-};
-const buffer: BufferedDepthUpdate[] = [];
-let orderbookInitialized = false;
-
-const WS_PARAMS = 'depth.200ms.SOL_USDC';
-const URL = process.env.PUBLIC_BACKPACK_URL;
-if (!URL) {
-	throw new Error('PUBLIC_BACKPACK_URL is not defined');
+function getSymbol(market: MarketConfig) {
+	return new URLSearchParams(new URL(market.httpsURL).search).get('symbol');
 }
 
-function updateOrderbook(
-	updatedAsks: [string, string][],
-	updatedBids: [string, string][],
-) {
-	updatedAsks.forEach(([price, qty]) => {
-		orderbook.asks.set(price, qty);
-	});
+function isPriceLevelList(value: unknown): PriceLevel[] | undefined {
+	if (!Array.isArray(value)) return;
 
-	updatedBids.forEach(([price, qty]) => {
-		orderbook.bids.set(price, qty);
-	});
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null;
-}
-
-function isPriceLevelList(value: unknown): value is PriceLevel[] {
-	return (
-		Array.isArray(value) &&
-		value.every(
+	if (
+		!value.every(
 			(level) =>
 				Array.isArray(level) &&
 				level.length === 2 &&
 				typeof level[0] === 'string' &&
 				typeof level[1] === 'string',
 		)
-	);
+	) {
+		return;
+	}
+
+	return value as PriceLevel[];
 }
 
-const ws = new WebSocket(URL);
+function getBestPrice(
+	levels: Map<string, string>,
+	high: boolean,
+): number | undefined {
+	let result: number | undefined;
+	for (const price of levels) {
+		const p = Number(price);
 
-ws.onmessage = (message) => {
-	const parsedMessage: DepthUpdate = JSON.parse(message.data);
-	if (!isRecord(parsedMessage)) {
-		throw new Error('Invalid message');
+		if (
+			Number.isFinite(p) &&
+			(result === undefined || (high ? p > result : p < result))
+		)
+			result = p;
 	}
+	return result;
+}
 
-	const type = parsedMessage.data.e;
-	const stream = parsedMessage.stream;
-	if (
-		!type ||
-		typeof type !== 'string' ||
-		type !== 'depth' ||
-		!stream ||
-		typeof stream !== 'string' ||
-		stream !== WS_PARAMS
-	) {
-		throw new Error('Incorrect web socket subscribed');
-	}
+async function startMarket(market: MarketConfig) {
+	if (clients.has(market.id)) return;
+	const symbol = getSymbol(market);
 
-	const updatedBids = parsedMessage.data.b;
-	const updatedAsks = parsedMessage.data.a;
-	const startOffset = parsedMessage.data.U;
-	const endOffset = parsedMessage.data.u;
-	const timestamp = parsedMessage.data.T;
+	const ws = new WebSocket(market.wssURL);
+	clients.set(market.id, ws);
 
-	if (
-		!updatedAsks ||
-		!isPriceLevelList(updatedAsks) ||
-		!updatedBids ||
-		!isPriceLevelList(updatedBids) ||
-		!startOffset ||
-		!endOffset ||
-		!timestamp ||
-		typeof (timestamp && startOffset && endOffset) !== 'number'
-	) {
-		throw new Error('Invalid details found');
-	}
+	let startedSnapshot = false;
 
-	if (!orderbookInitialized) {
-		buffer.push({
-			asks: updatedAsks,
-			bids: updatedBids,
-			firstUpdateId: startOffset,
-			lastUpdateId: endOffset,
-		});
-	} else {
-		updateOrderbook(updatedAsks, updatedBids);
-	}
-};
+	const bidBook = new Map<string, string>();
+	const askBook = new Map<string, string>();
 
-ws.onopen = async () => {
-	const wsResponse = ws.send(
-		JSON.stringify({
-			method: 'SUBSCRIBE',
-			params: [WS_PARAMS],
-			id: 3,
-		}),
-	);
-	console.log(wsResponse);
+	const initializeFromSnapshot = async () => {
+		if (startedSnapshot || ws.readyState !== WebSocket.OPEN) return;
+		startedSnapshot = true;
 
-	const httpResponse = await axios(
-		'https://api.backpack.exchange/api/v1/depth?symbol=SOL_USDC',
-	);
-	if (!httpResponse) {
-		throw new Error('Invalid HTTP Response');
-	}
+		try {
+			const response = await fetch(market.httpsURL);
+			if (!response.ok)
+				throw new Error(`Depth snapshot failed: ${response.status}`);
 
-	const depthData: DepthSnapshot = httpResponse.data;
+			const snapshot = (await response.json()) as {
+				bids?: unknown;
+				asks?: unknown;
+			};
 
-	const { bids, asks, lastUpdateId, timestamp } = depthData;
-	if (
-		!isPriceLevelList(bids) ||
-		!isPriceLevelList(asks) ||
-		!lastUpdateId ||
-		typeof lastUpdateId !== 'string' ||
-		!timestamp ||
-		typeof timestamp !== 'number'
-	) {
-		throw new Error('Incorrect response data found');
-	}
+			const bids = isPriceLevelList(snapshot.bids);
+			const asks = isPriceLevelList(snapshot.asks);
+			if (!bids || !asks)
+				throw new Error('Depth snapshot did not include bids and asks');
 
-	bids.forEach((bid) => {
-		orderbook.bids.set(bid[0], bid[1]);
-	});
-	asks.forEach((ask) => {
-		orderbook.asks.set(ask[0], ask[1]);
-	});
+			bids.forEach((bid) => bidBook.set(bid[0], bid[1]));
+			asks.forEach((ask) => askBook.set(ask[0], ask[1]));
 
-	orderbookInitialized = true;
-
-	buffer.forEach((message) => {
-		if (Number(lastUpdateId) > message.lastUpdateId) {
-		} else {
-			updateOrderbook(message.asks, message.bids);
+			// for (const [price, qty] of bids) bidBook.set(price, qty);
+			// for (const [price, qty] of asks) askBook.set(price, qty);
+		} catch (e) {
+			console.error(`Snapshot failed for ${market.slug}:`, e);
+			ws.close();
 		}
+	};
+
+	ws.onopen = () => {
+		ws.send(
+			JSON.stringify({
+				method: 'SUBSCRIBE',
+				params: [`depth.200ms.${symbol}`],
+				id: market.id,
+			}),
+		);
+		void initializeFromSnapshot();
+	};
+
+	ws.onmessage = async (event) => {
+		try {
+			const payload = JSON.parse(String(event.data)) as DepthUpdate;
+
+			const data = payload.data;
+			if (
+				!data ||
+				(payload.stream && payload.stream !== `depth.200ms.${symbol}`)
+			)
+				return;
+			if (data.s && data.s !== symbol) return;
+
+			const nextBids = isPriceLevelList(data.b);
+			const nextAsks = isPriceLevelList(data.a);
+			if (!nextBids || !nextAsks) return;
+
+			nextBids.forEach((bid) => bidBook.set(bid[0], bid[1]));
+			nextAsks.forEach((ask) => askBook.set(ask[0], ask[1]));
+
+			// for (const [price, qty] of nextBids) bidBook.set(price, qty);
+			// for (const [price, qty] of nextAsks) askBook.set(price, qty);
+
+			const bid = getBestPrice(bidBook, true);
+			const ask = getBestPrice(askBook, false);
+			if (bid === undefined || ask === undefined || ask < bid) return;
+
+			const markPrice = String((bid + ask) / 2);
+			const update = {
+				messageType: 'market_update' as const,
+				marketId: market.id,
+				markPrice,
+                loopbackId: '',
+				updatedAt: new Date().toISOString(),
+			};
+
+			await publisher.xAdd('engine', '*', update);
+		} catch (error) {
+			console.error(`Invalid market data update for ${market.slug}:`, error);
+		}
+	};
+
+	ws.onclose = () => {
+		clients.delete(market.id);
+		if (!reconnectTimers.has(market.id)) {
+			const timer = setTimeout(() => {
+				reconnectTimers.delete(market.id);
+				void startMarket(market).catch((error) =>
+					console.error(`Reconnect failed for ${market.slug}:`, error),
+				);
+			}, 1000);
+			reconnectTimers.set(market.id, timer);
+		}
+	};
+
+	ws.onerror = () => ws.close();
+}
+
+async function syncMarkets() {
+	const markets = await prisma.market.findMany({
+		select: {
+			id: true,
+			slug: true,
+			wssURL: true,
+			httpsURL: true,
+		},
 	});
-};
 
-setInterval(() => {
-	const bestBid = [...orderbook.bids.entries()].sort(
-		(a, b) => Number(b[0]) - Number(a[0]),
-	)[0];
-	const bestAsk = [...orderbook.asks.entries()].sort(
-		(a, b) => Number(a[0]) - Number(b[0]),
-	)[0];
+	for (const market of markets) {
+		if (!clients.has(market.id)) {
+			void startMarket(market).catch((e) =>
+				console.error(`Feed startup failed for ${market.slug}:`, e),
+			);
+		}
+	}
+}
 
-	console.log(bestBid);
-	console.log(bestAsk);
-	// console.log(orderbook);
-
-	console.log('\n');
-}, 500);
+await syncMarkets();
+setInterval(() => void syncMarkets().catch(console.error), 10_000);
