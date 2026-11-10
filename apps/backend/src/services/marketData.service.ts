@@ -1,7 +1,6 @@
-import { liqudationChecks } from './liquidationCheck.service';
-
-// later implementation
-
-export async function onPriceUpdateFromBinance(asset: string, price: number) {
-	liqudationChecks(asset, price);
+export async function onPriceUpdateFromExchange(
+	_marketId: string,
+	_markPrice: string,
+) {
+	// liquidation and risk checks will consume engine market-data events later.
 }

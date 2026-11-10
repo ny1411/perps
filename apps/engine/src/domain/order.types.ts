@@ -18,6 +18,7 @@ export interface Orderbook {
 	bids: Map<string, Bid>;
 	asks: Map<string, Ask>;
 	lastTradedPrice: number;
+	markPrice: string | null;
 	marketId: string;
 }
 

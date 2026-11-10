@@ -24,6 +24,9 @@ export type ToEngine =
 	| {
 			messageType: 'create_market';
 			marketId: string;
+			wssURL: string;
+			httpsURL: string;
+			symbol: string;
 	  };
 
 type CreateOrder = {

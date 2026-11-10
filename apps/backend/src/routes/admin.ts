@@ -7,13 +7,17 @@ import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEng
 export const adminRoute = Router();
 
 adminRoute.post('/market', async (req, res) => {
-	const { slug, imageUrl } = req.body ?? {};
+	const { slug, imageUrl, wssURL, httpsURL } = req.body ?? {};
 	if (
 		typeof slug !== 'string' ||
 		!slug.trim() ||
 		typeof imageUrl !== 'string' ||
 		!imageUrl.trim() ||
-		!URL.canParse(imageUrl.trim())
+		!URL.canParse(imageUrl.trim()) ||
+		typeof wssURL !== 'string' ||
+		!URL.canParse(wssURL.trim()) ||
+		typeof httpsURL !== 'string' ||
+		!URL.canParse(httpsURL.trim())
 	) {
 		return res.status(400).json({
 			status: 'error',
@@ -27,6 +31,18 @@ adminRoute.post('/market', async (req, res) => {
 			status: 'error',
 			message: 'Image URL must use HTTP or HTTPS',
 		});
+	}
+	const wsUrl = new URL(wssURL.trim());
+	const httpUrl = new URL(httpsURL.trim());
+	if (wsUrl.protocol !== 'wss:' && wsUrl.protocol !== 'ws:') {
+		return res.status(400).json({ status: 'error', message: 'WebSocket URL must use WS or WSS' });
+	}
+	if (httpUrl.protocol !== 'https:' && httpUrl.protocol !== 'http:') {
+		return res.status(400).json({ status: 'error', message: 'HTTP URL must use HTTP or HTTPS' });
+	}
+	const symbol = new URLSearchParams(httpUrl.search).get('symbol');
+	if (!symbol) {
+		return res.status(400).json({ status: 'error', message: 'HTTP URL must include a symbol query parameter' });
 	}
 
 	const token = req.headers.token;
@@ -50,6 +66,8 @@ adminRoute.post('/market', async (req, res) => {
 			data: {
 				slug: slug.trim(),
 				imageUrl: url.toString(),
+				wssURL: wsUrl.toString(),
+				httpsURL: httpUrl.toString(),
 			},
 		});
 
@@ -59,6 +77,9 @@ adminRoute.post('/market', async (req, res) => {
 			const queueLoopbackResponse = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: marketId,
+				wssURL: wsUrl.toString(),
+				httpsURL: httpUrl.toString(),
+				symbol,
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {
@@ -122,6 +143,9 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 			const reply = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: market.id,
+				wssURL: market.wssURL,
+				httpsURL: market.httpsURL,
+				symbol: new URLSearchParams(new URL(market.httpsURL).search).get('symbol') ?? market.slug,
 			});
 
 			if (reply.status !== 'accepted') {
@@ -192,6 +216,9 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			const queueLoopbackResponse = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: marketId,
+				wssURL: response.wssURL,
+				httpsURL: response.httpsURL,
+				symbol: new URLSearchParams(new URL(response.httpsURL).search).get('symbol') ?? response.slug,
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {

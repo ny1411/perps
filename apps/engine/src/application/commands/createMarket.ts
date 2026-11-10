@@ -18,6 +18,7 @@ export async function handleCreateMarket(message: createOrderMessage) {
 			bids: new Map(),
 			asks: new Map(),
 			lastTradedPrice: -1,
+			markPrice: null,
 			marketId: message.marketId,
 		});
 	}
