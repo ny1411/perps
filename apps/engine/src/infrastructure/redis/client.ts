@@ -14,4 +14,8 @@ run only once, when engine has to setup
 client.xGroupCreate('engine', 'engine', '$', {
  	MKSTREAM: true,
  });
+
+client.xGroupCreate('client-ws', 'client-ws', '$', {
+ 	MKSTREAM: true,
+ });
 */

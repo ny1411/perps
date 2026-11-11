@@ -1,5 +1,8 @@
-import { startEngineQueue } from './src/infrastructure/redis/engineQueue';
+import {
+	sendToClientWebSocket,
+	startEngineQueue,
+} from './src/infrastructure/redis/engineQueue';
 
 console.log('Engine started');
 
-await startEngineQueue();
+await Promise.all([startEngineQueue(), sendToClientWebSocket()]);
