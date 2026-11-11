@@ -1,0 +1,17 @@
+{
+  "name": "client-ws",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@types/ws": "^8.18.2",
+    "redis": "^6.3.0",
+    "ws": "^8.22.2"
+  }
+}
