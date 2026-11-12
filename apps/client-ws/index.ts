@@ -7,16 +7,14 @@ const subscriber = await createClient()
 	.on('error', (error) => console.error('Client WS Redis error:', error))
 	.connect();
 
-const CLIENT_CONSUMER_GROUP_ID = `client-ws-${Math.random()}`;
-
 async function readFromEngineQueue() {
 	while (1) {
 		// read from queue
 		const response = await (
 			await subscriber
 		).xReadGroup(
-			CLIENT_CONSUMER_GROUP_ID,
-			CLIENT_CONSUMER_GROUP_ID,
+			'client-ws',
+			'client-ws',
 			[
 				{
 					key: 'client-ws',
@@ -37,7 +35,7 @@ async function readFromEngineQueue() {
 		for (const stream of response) {
 			for (const entry of stream.messages) {
 				try {
-					const { type, data } = entry.message;
+					const { data } = entry.message;
 
 					for (const sockets of Object.values(activeSubscriptions)) {
 						for (const socket of sockets) {
@@ -45,11 +43,7 @@ async function readFromEngineQueue() {
 						}
 					}
 
-					await subscriber.xAck(
-						'client-ws',
-						CLIENT_CONSUMER_GROUP_ID,
-						entry.id,
-					);
+					await subscriber.xAck('client-ws', 'client-ws', entry.id);
 				} catch (e) {
 					console.error('Error while recieving data from engine', e);
 				}
