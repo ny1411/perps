@@ -5,10 +5,13 @@ export async function processClientWebSocketMessage() {
 	try {
 		// for...of waits for await to complete
 		for (const orderbook of orderbooks) {
+			const bids = orderbook.bids;
+			const asks = orderbook.asks;
+
 			const snapshot = {
 				marketId: orderbook.marketId,
-				bids: [...orderbook.bids.entries()],
-				asks: [...orderbook.asks.entries()],
+				bids: Object.fromEntries(bids),
+				asks: Object.fromEntries(asks),
 				markPrice: orderbook.markPrice,
 				lastTradedPrice: orderbook.lastTradedPrice,
 			};
