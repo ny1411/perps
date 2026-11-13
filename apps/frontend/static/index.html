@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Intelligence Perps | High-Performance Perpetual DEX</title>
+
+    <!-- 1. Inter UI via Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- 2. BubbledotICG-FinePos via OnlineWebFonts CDN -->
+    <link
+      href="https://db.onlinewebfonts.com/c/8cb707a9b8a73f8a7403336b861c3074?family=BubbledotICG-FinePos"
+      rel="stylesheet"
+    />
+
+    <!-- 3. Font Awesome 6.5.2 from cdnjs -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+      integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
+
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- Full-viewport cover background video -->
+    <div class="bg">
+      <video class="bg-video" autoplay muted loop playsinline>
+        <source
+          src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4"
+          type="video/mp4"
+        />
+      </video>
+    </div>
+
+    <!-- Layout Composition (3 Vertical Regions) -->
+    <div class="page" id="landing-page">
+      <!-- 1) Header -->
+      <header class="header">
+        <a href="#home" class="logo-btn" aria-label="Home">
+          <img
+            src="assets/logo.webp"
+            alt=""
+            width="52"
+            height="52"
+            class="logo-img"
+          />
+        </a>
+
+        <nav class="nav-pill" aria-label="Main Navigation">
+          <a href="#trade" class="nav-link active">Trade</a>
+          <a href="#trade" class="nav-link">Markets</a>
+          <a href="#trade" class="nav-link">Perpetuals</a>
+          <a href="#trade" class="nav-link">Vaults</a>
+        </nav>
+
+        <a href="#trade" class="sign-in-btn">Launch App</a>
+
+        <button
+          type="button"
+          class="burger-btn"
+          aria-expanded="false"
+          aria-label="Toggle navigation menu"
+        >
+          <span class="burger-bar"></span>
+          <span class="burger-bar"></span>
+          <span class="burger-bar"></span>
+        </button>
+      </header>
+
+      <!-- 2) Hero -->
+      <main class="hero">
+        <!-- Trust Row -->
+        <div class="trust-row anim" style="--d: 0.05s">
+          <div class="avatar-ring">
+            <div class="avatar-inner">
+              <i class="fa-brands fa-bitcoin"></i>
+            </div>
+          </div>
+          <div class="avatar-ring">
+            <div class="avatar-inner">
+              <i class="fa-brands fa-ethereum"></i>
+            </div>
+          </div>
+          <div class="avatar-ring">
+            <div class="avatar-inner">
+              <i class="fa-solid fa-bolt"></i>
+            </div>
+          </div>
+          <div class="trust-pill">
+            <span>Trusted by 100,000+ Traders</span>
+          </div>
+        </div>
+
+        <!-- Headline -->
+        <h1 class="headline anim">
+          <span class="headline-line" style="--line-delay: 0.12s">Perpetuals</span>
+          <span class="headline-line" style="--line-delay: 0.3s">Designed To Evolve</span>
+        </h1>
+
+        <!-- Subhead -->
+        <p class="subhead anim" style="--d: 0.28s">
+          Trade perpetual contracts with sub-millisecond execution, up to 50x leverage,
+          and deep on-chain liquidity. Engineered on high-throughput CLOB architecture.
+        </p>
+
+        <!-- CTA -->
+        <a href="#trade" class="cta-btn anim" style="--d: 0.4s">Start Trading</a>
+      </main>
+
+      <!-- 3) Stats Footer -->
+      <footer class="stats">
+        <div
+          class="stat-item anim"
+          style="--d: 0.5s"
+          data-prefix=""
+          data-target="15"
+          data-suffix="ms"
+          data-decimals="0"
+        >
+          <div class="stat-row">
+            <span class="stat-icon">&lt;</span>
+            <span class="stat-value">0ms</span>
+          </div>
+          <span class="stat-label">Matching Latency</span>
+        </div>
+
+        <div
+          class="stat-item anim"
+          style="--d: 0.58s"
+          data-prefix="$"
+          data-target="48.5"
+          data-suffix="B"
+          data-decimals="1"
+        >
+          <div class="stat-row">
+            <span class="stat-icon">$</span>
+            <span class="stat-value">$0.0B</span>
+          </div>
+          <span class="stat-label">Cumulative Volume</span>
+        </div>
+
+        <div
+          class="stat-item anim"
+          style="--d: 0.66s"
+          data-prefix=""
+          data-target="50"
+          data-suffix="x"
+          data-decimals="0"
+        >
+          <div class="stat-row">
+            <span class="stat-icon">*</span>
+            <span class="stat-value">0x</span>
+          </div>
+          <span class="stat-label">Max Cross Leverage</span>
+        </div>
+
+        <div
+          class="stat-item anim"
+          style="--d: 0.74s"
+          data-prefix=""
+          data-target="850"
+          data-suffix="M"
+          data-decimals="0"
+        >
+          <div class="stat-row">
+            <span class="stat-icon">#</span>
+            <span class="stat-value">0M</span>
+          </div>
+          <span class="stat-label">Open Interest</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Mobile Overlay & Sheet Menu -->
+    <div class="mobile-overlay" hidden></div>
+    <div class="mobile-menu" hidden>
+      <a href="#trade" class="mobile-link active" style="--link-d: 0.05s">Trade</a>
+      <a href="#trade" class="mobile-link" style="--link-d: 0.1s">Markets</a>
+      <a href="#trade" class="mobile-link" style="--link-d: 0.15s">Perpetuals</a>
+      <a href="#trade" class="mobile-link" style="--link-d: 0.2s">Vaults</a>
+      <a href="#trade" class="mobile-sign-in">Launch App</a>
+    </div>
+
+    <div id="root"></div>
+
+    <!-- Scripts -->
+    <script type="module" src="main.js"></script>
+    
+  </body>
+</html>

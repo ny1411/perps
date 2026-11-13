@@ -8,14 +8,15 @@ This is a Bun and TypeScript workspace for a small perpetuals trading prototype.
 - `apps/engine`: Redis-stream consumer that maintains in-memory balances and orderbooks, checks margin, and matches orders.
 - `apps/ws`: external market-data collector. It reads market feed configuration from PostgreSQL, subscribes to depth updates, estimates a mark price, and publishes it to the engine stream.
 - `apps/client-ws`: WebSocket server for clients. It reads orderbook snapshots from Redis and broadcasts them to connected sockets.
+- `apps/frontend`: Single-viewport full-bleed video-background landing page and React + Tailwind perpetuals exchange trading terminal (referencing Backpack Exchange and Hyperliquid) consuming backend APIs and client-ws WebSockets.
 
-Shared packages include `packages/commons` (TypeScript message and reply types), `packages/db` (Prisma client, PostgreSQL schema, and migrations), and small starter UI/config packages. There is no `apps/frontend` directory or frontend application in the current workspace; the client-facing API and WebSocket contracts are present, but a frontend consuming them is outside this repository.
+Shared packages include `packages/commons` (TypeScript message and reply types), `packages/db` (Prisma client, PostgreSQL schema, and migrations), and small starter UI/config packages.
 
 ## Service and data flow
 
 ```mermaid
 flowchart TB
-    FE["Frontend / Client<br/>(External to repository)"]
+    FE["Frontend / Client<br/>(apps/frontend · Port 5173)"]
 
     BE["Backend<br/>Express · Port 3000"]
     DB[("PostgreSQL<br/>Users · Markets<br/>Prisma")]
