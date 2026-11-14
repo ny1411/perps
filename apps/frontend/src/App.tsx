@@ -26,8 +26,8 @@ export const App: React.FC = () => {
   }, []);
 
   const navigateToTrade = () => {
-    window.location.hash = '#trade';
-    setView('trade');
+    // window.location.hash = '#trade';
+    // setView('trade');
   };
 
   const navigateToLanding = () => {
@@ -42,14 +42,12 @@ export const App: React.FC = () => {
 
   return (
     <div className="w-full h-full min-h-screen bg-black">
-      {view === 'landing' ? (
+      
         <LandingPage
           onNavigateToTrade={navigateToTrade}
           onOpenSignIn={openSignIn}
         />
-      ) : (
-        <TradingTerminal onBackToLanding={navigateToLanding} />
-      )}
+     
 
       <AuthModal
         isOpen={authModalOpen}

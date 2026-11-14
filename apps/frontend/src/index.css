@@ -42,6 +42,7 @@
   --accent-hover-glow: rgb(202 103 2 / 36%);
   --accent-hover-glow-strong: rgb(238 155 0 / 40%);
   --teal-hover-glow: rgb(10 147 150 / 24%);
+  --launch-trail: rgb(238 155 0 / 46%);
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-display: "BubbledotICG-FinePos", "Geist Pixel Circle", monospace;
   --trust-size: clamp(36px, 4.5vw, 42px);
@@ -104,6 +105,63 @@
 #landing-page .sign-in-btn {
   background-color: var(--palette-800);
   color: var(--color-white);
+}
+
+#landing-page .sign-in-btn,
+#landing-page .mobile-sign-in {
+  position: relative;
+  gap: 9px;
+  overflow: hidden;
+}
+
+#landing-page .launch-rocket {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  transform-origin: 50% 60%;
+  z-index: 1;
+}
+
+#landing-page .launch-label {
+  display: inline-block;
+  transition: opacity 100ms cubic-bezier(0.23, 1, 0.32, 1), filter 100ms cubic-bezier(0.23, 1, 0.32, 1), transform 100ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+#landing-page .launch-label.is-hidden {
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateX(-4px);
+}
+
+#landing-page .launch-confirmation {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%) translateX(-8px);
+  opacity: 0;
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+#landing-page .launch-confirmation.is-visible {
+  opacity: 1;
+  filter: blur(0);
+  transform: translateX(-50%);
+  transition: opacity 300ms cubic-bezier(0.23, 1, 0.32, 1), filter 300ms cubic-bezier(0.23, 1, 0.32, 1), transform 300ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+#landing-page .launch-rocket.is-flying {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  margin-top: -7.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #landing-page .launch-rocket,
+  #landing-page .launch-label {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 #landing-page .burger-btn[aria-expanded="true"] {
