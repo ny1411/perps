@@ -21,16 +21,27 @@
   --palette-warm-700: #bb3e03;
   --palette-warm-800: #ae2012;
   --palette-warm-900: #9b2226;
+  --color-white: #ffffff;
+  --color-trust-dark: #28282a;
   --bg: var(--palette-950);
-  --text: #ffffff;
+  --text: var(--color-white);
   --muted: var(--palette-300);
   --nav-text: var(--palette-800);
   --pill-dark: var(--palette-800);
-  --sign-in-text: #ffffff;
-  --nav-shadow: 0 4px 14px rgba(0, 18, 25, 0.3);
-  --trust-bg: #28282a;
-  --trust-border: rgba(148, 210, 189, 0.48);
-  --trust-text: #ffffff;
+  --sign-in-text: var(--color-white);
+  --nav-shadow: 0 4px 14px rgb(0 18 25 / 30%);
+  --trust-bg: var(--color-trust-dark);
+  --trust-border: rgb(148 210 189 / 48%);
+  --trust-text: var(--color-white);
+  --scrollbar-track: rgb(0 18 25 / 60%);
+  --scrollbar-thumb: rgb(255 255 255 / 15%);
+  --scrollbar-thumb-hover: rgb(255 255 255 / 30%);
+  --accent-glow: rgb(238 155 0 / 22%);
+  --accent-glow-strong: rgb(238 155 0 / 32%);
+  --teal-glow: rgb(10 147 150 / 18%);
+  --accent-hover-glow: rgb(202 103 2 / 36%);
+  --accent-hover-glow-strong: rgb(238 155 0 / 40%);
+  --teal-hover-glow: rgb(10 147 150 / 24%);
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
   --font-display: "BubbledotICG-FinePos", "Geist Pixel Circle", monospace;
   --trust-size: clamp(36px, 4.5vw, 42px);
@@ -42,14 +53,14 @@
   height: 4px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(14, 15, 20, 0.6);
+  background: var(--scrollbar-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--scrollbar-thumb);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
+  background: var(--scrollbar-thumb-hover);
 }
 
 .tabular-nums {
@@ -74,7 +85,7 @@
 /* Landing page palette */
 #landing-page .nav-pill,
 #landing-page .mobile-menu {
-  background-color: #ffffff;
+  background-color: var(--color-white);
 }
 
 #landing-page .nav-link.active::after,
@@ -92,11 +103,11 @@
 #landing-page .burger-btn,
 #landing-page .sign-in-btn {
   background-color: var(--palette-800);
-  color: #ffffff;
+  color: var(--color-white);
 }
 
 #landing-page .burger-btn[aria-expanded="true"] {
-  background-color: #ffffff;
+  background-color: var(--color-white);
 }
 
 #landing-page .burger-btn[aria-expanded="true"] .burger-bar {
@@ -114,7 +125,7 @@
 #landing-page .headline,
 #landing-page .stat-icon,
 #landing-page .stat-value {
-  color: #ffffff;
+  color: var(--color-white);
 }
 
 #landing-page .subhead {
@@ -124,16 +135,16 @@
 #landing-page .cta-btn {
   background-color: var(--palette-500);
   color: var(--palette-950);
-  box-shadow: 0 0 0 1px rgba(238, 155, 0, 0.22),
-    0 0 22px rgba(238, 155, 0, 0.32),
-    0 0 44px rgba(10, 147, 150, 0.18);
+  box-shadow: 0 0 0 1px var(--accent-glow),
+    0 0 22px var(--accent-glow-strong),
+    0 0 44px var(--teal-glow);
 }
 
 #landing-page .cta-btn:hover {
   background-color: var(--palette-600);
-  box-shadow: 0 0 0 1px rgba(202, 103, 2, 0.36),
-    0 0 28px rgba(238, 155, 0, 0.4),
-    0 0 54px rgba(10, 147, 150, 0.24);
+  box-shadow: 0 0 0 1px var(--accent-hover-glow),
+    0 0 28px var(--accent-hover-glow-strong),
+    0 0 54px var(--teal-hover-glow);
 }
 
 #landing-page .mobile-link {

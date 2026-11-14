@@ -233,6 +233,12 @@ void main() {
 
 // Edit this single object to customize the background effect.
 const SIGNAL_WAVE_CONFIG = {
+  // RGB values mirror the landing page CSS palette tokens.
+  palette950: [0, 0.071, 0.098], palette800: [0, 0.373, 0.451],
+  palette700: [0.039, 0.576, 0.588], palette300: [0.58, 0.824, 0.741],
+  palette200: [0.914, 0.847, 0.651], palette500: [0.933, 0.608, 0.0],
+  palette600: [0.792, 0.404, 0.008], paletteWarm700: [0.733, 0.243, 0.012],
+  paletteWarm800: [0.682, 0.125, 0.071], paletteWarm900: [0.608, 0.133, 0.149],
   intensity: 1, density: 1, speed: 10, particleSpeed: 1, waveHeight: 2.5,
   edgeGlow: 1, grain: 8, particles: 1, bloom: 1, wavePosition: .35,
   topOffset: 0.055, bottomOffset: 0.075, topWaveAmount: 0.085, bottomWaveAmount: 0.075,
@@ -242,11 +248,11 @@ const SIGNAL_WAVE_CONFIG = {
   particleStrength: 0.78, grainStrength: 0.018,
   downGlowTop: 0.58, downGlowBottom: 0.39, upGlowTop: 0.26, upGlowBottom: 0.15,
   lowerBlackStart: 0.105, lowerBlackEnd: 0.025,
-  particleColor: [0.58, 0.82, 0.74],
-  indigo: [0.02, 0.37, 0.45], redBrown: [0.61, 0.13, 0.15],
-  purple: [0.04, 0.58, 0.59], amber: [0.93, 0.61, 0.0],
-  horizonColor: [0.58, 0.82, 0.74], deepLavender: [0.0, 0.075, 0.098],
-  paleLavender: [0.91, 0.85, 0.65], waveColor: [0.0, 0.071, 0.098],
+  particleColor: [0.58, 0.824, 0.741],
+  indigo: [0, 0.373, 0.451], redBrown: [0.608, 0.133, 0.149],
+  purple: [0.039, 0.576, 0.588], amber: [0.933, 0.608, 0.0],
+  horizonColor: [0.58, 0.824, 0.741], deepLavender: [0, 0.071, 0.098],
+  paleLavender: [0.914, 0.847, 0.651], waveColor: [0, 0.071, 0.098],
 };
 
 export const SignalWaveBackground = () => {
