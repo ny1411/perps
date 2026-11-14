@@ -8,6 +8,7 @@ import { OrderForm } from './OrderForm';
 import { PositionsTable } from './PositionsTable';
 import { AuthModal } from './AuthModal';
 import { OnrampModal } from './OnrampModal';
+import { isAuthenticated } from '../services/api';
 
 const DEFAULT_MARKETS: MarketInfo[] = [
   {
@@ -86,9 +87,11 @@ const DEFAULT_MARKETS: MarketInfo[] = [
 
 interface TradingTerminalProps {
   onBackToLanding: () => void;
+  marketSlug?: string;
+  onNavigate?: (path: string) => void;
 }
 
-export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLanding }) => {
+export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLanding, marketSlug, onNavigate }) => {
   const [markets, setMarkets] = useState<MarketInfo[]>(DEFAULT_MARKETS);
   const [currentMarket, setCurrentMarket] = useState<MarketInfo>(DEFAULT_MARKETS[0]);
   const [orderbook, setOrderbook] = useState<OrderbookSnapshot | null>(null);
@@ -145,9 +148,17 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [isWsConnected, setIsWsConnected] = useState(false);
 
   const clientRef = useRef<MarketDataClient | null>(null);
+
+  useEffect(() => {
+    if (marketSlug) {
+      const found = markets.find((m) => m.id.toLowerCase() === marketSlug.toLowerCase() || m.symbol.toLowerCase() === marketSlug.toLowerCase() || m.baseAsset.toLowerCase() === marketSlug.toLowerCase());
+      if (found) setCurrentMarket(found);
+    }
+  }, [marketSlug, markets]);
 
   // Check saved token on load
   useEffect(() => {
@@ -233,14 +244,30 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
     }));
   };
 
+  useEffect(() => {
+    if (!isAuthenticated()) {
+      if (onNavigate) {
+        onNavigate('/');
+      } else {
+        onBackToLanding();
+      }
+    }
+  }, [session.token, onNavigate, onBackToLanding]);
+
   const handleLogout = () => {
     localStorage.removeItem('perps_token');
     localStorage.removeItem('perps_username');
+    localStorage.removeItem('perps_userId');
     setSession((prev) => ({
       ...prev,
       token: null,
       username: null,
     }));
+    if (onNavigate) {
+      onNavigate('/');
+    } else {
+      onBackToLanding();
+    }
   };
 
   const handleDepositSuccess = (amount: number) => {
@@ -331,8 +358,10 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
         userSession={session}
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenDeposit={() => setDepositModalOpen(true)}
+        onOpenAdmin={() => onNavigate ? onNavigate('/admin') : setAdminModalOpen(true)}
         onLogout={handleLogout}
         onBackToLanding={onBackToLanding}
+        onOpenDashboard={() => onNavigate ? onNavigate('/dashboard') : undefined}
         isWsConnected={isWsConnected}
       />
 
@@ -393,6 +422,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
         onDepositSuccess={handleDepositSuccess}
         onOpenAuth={() => setAuthModalOpen(true)}
       />
+      {adminModalOpen && <div className="fixed inset-0 z-50 bg-black/80 p-6" onClick={() => setAdminModalOpen(false)}><div onClick={(e) => e.stopPropagation()}><button className="mb-3 text-white" onClick={() => setAdminModalOpen(false)}>Close</button><p className="text-white">Admin tools are available at <a className="underline" href="/admin">/admin</a>.</p></div></div>}
     </div>
   );
 };

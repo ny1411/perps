@@ -11,6 +11,7 @@ import {
   LogOut,
   User,
   ShieldAlert,
+  LayoutDashboard,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -23,6 +24,7 @@ interface HeaderProps {
   onOpenAdmin: () => void;
   onLogout: () => void;
   onBackToLanding: () => void;
+  onOpenDashboard?: () => void;
   isWsConnected: boolean;
 }
 
@@ -36,6 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAdmin,
   onLogout,
   onBackToLanding,
+  onOpenDashboard,
   isWsConnected,
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -204,6 +207,18 @@ export const Header: React.FC<HeaderProps> = ({
           <Sparkles className="w-3.5 h-3.5 text-white" />
           <span>Landing View</span>
         </button>
+
+        {/* Dashboard Link */}
+        {onOpenDashboard && (
+          <button
+            onClick={onOpenDashboard}
+            className="hidden md:inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-full border border-white/10 transition-all font-medium"
+            title="Go to Dashboard"
+          >
+            <LayoutDashboard className="w-3.5 h-3.5 text-white" />
+            <span>Dashboard</span>
+          </button>
+        )}
 
         {/* Admin Console Route Access */}
         <button

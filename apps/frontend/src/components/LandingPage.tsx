@@ -4,11 +4,13 @@ import { SignalWaveBackground } from './SignalWaveBackground';
 
 interface LandingPageProps {
 	onNavigateToTrade: () => void;
+	onNavigateToMarkets?: () => void;
 	onOpenSignIn: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
 	onNavigateToTrade,
+	onNavigateToMarkets,
 	onOpenSignIn,
 }) => {
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -216,13 +218,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 					</button>
 
 					<nav className="nav-pill" aria-label="Main Navigation">
-						<button className="nav-link active" type="button">
+						<button
+							className="nav-link active"
+							type="button"
+							onClick={onNavigateToTrade}
+						>
 							Trade
 						</button>
 						<button
 							className="nav-link"
 							type="button"
-							onClick={onNavigateToTrade}
+							onClick={onNavigateToMarkets || onNavigateToTrade}
 						>
 							Markets
 						</button>
@@ -417,7 +423,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 					style={{ '--link-d': '0.1s' } as React.CSSProperties}
 					onClick={() => {
 						setMenuOpen(false);
-						onNavigateToTrade();
+						if (onNavigateToMarkets) onNavigateToMarkets();
+						else onNavigateToTrade();
 					}}
 				>
 					Markets
