@@ -242,11 +242,11 @@ const SIGNAL_WAVE_CONFIG = {
   particleStrength: 0.78, grainStrength: 0.018,
   downGlowTop: 0.58, downGlowBottom: 0.39, upGlowTop: 0.26, upGlowBottom: 0.15,
   lowerBlackStart: 0.105, lowerBlackEnd: 0.025,
-  particleColor: [0.72, 0.72, 0.86],
-  indigo: [0.22, 0.20, 0.53], redBrown: [0.32, 0.075, 0.065],
-  purple: [0.43, 0.20, 0.53], amber: [0.92, 0.39, 0.075],
-  horizonColor: [0.79, 0.74, 0.82], deepLavender: [0.28, 0.25, 0.40],
-  paleLavender: [0.63, 0.59, 0.72], waveColor: [0.0015, 0.001, 0.003],
+  particleColor: [0.58, 0.82, 0.74],
+  indigo: [0.02, 0.37, 0.45], redBrown: [0.61, 0.13, 0.15],
+  purple: [0.04, 0.58, 0.59], amber: [0.93, 0.61, 0.0],
+  horizonColor: [0.58, 0.82, 0.74], deepLavender: [0.0, 0.075, 0.098],
+  paleLavender: [0.91, 0.85, 0.65], waveColor: [0.0, 0.071, 0.098],
 };
 
 export const SignalWaveBackground = () => {
