@@ -3,6 +3,16 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
+// Global unhandled promise rejection safety net for API errors
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  if (reason && typeof reason === 'object' && 'code' in reason) {
+    console.warn(`[Unhandled API Rejection]: ${(reason as any).message}`, reason);
+  } else {
+    console.error('[Unhandled Rejection]:', reason);
+  }
+});
+
 // Hide static placeholder when React takes over
 const staticLanding = document.getElementById('landing-page');
 if (staticLanding) {

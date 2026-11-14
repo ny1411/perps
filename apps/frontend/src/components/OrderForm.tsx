@@ -122,27 +122,39 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         leverage,
       });
     } catch (err: any) {
-      // Local fallback simulation so the user can experience seamless test orders even if backend engine is offline
-      const mockOrderId = 'order-' + Math.random().toString(36).substring(2, 8);
-      setFeedback({
-        type: 'success',
-        message: `Order accepted locally (Simulated): ${mockOrderId}`,
-      });
+      const isOffline =
+        err?.code === 'NETWORK_ERROR' ||
+        err?.code === 'TIMEOUT' ||
+        err?.code === 'HTML_RESPONSE_INSTEAD_OF_JSON';
 
-      onOrderSuccess({
-        id: mockOrderId,
-        marketId: market.id,
-        symbol: market.symbol,
-        type: orderType,
-        side: side,
-        price: numPrice,
-        qty: numQty,
-        filledQty: orderType === 'market' ? numQty : 0,
-        status: orderType === 'market' ? 'Filled' : 'Open',
-        timestamp: new Date().toLocaleTimeString(),
-        initialMargin: initialMargin.toFixed(2),
-        leverage,
-      });
+      if (isOffline) {
+        // Local fallback simulation so the user can experience seamless test orders even if backend engine is offline
+        const mockOrderId = 'order-' + Math.random().toString(36).substring(2, 8);
+        setFeedback({
+          type: 'success',
+          message: `Order accepted locally (Simulated): ${mockOrderId}`,
+        });
+
+        onOrderSuccess({
+          id: mockOrderId,
+          marketId: market.id,
+          symbol: market.symbol,
+          type: orderType,
+          side: side,
+          price: numPrice,
+          qty: numQty,
+          filledQty: orderType === 'market' ? numQty : 0,
+          status: orderType === 'market' ? 'Filled' : 'Open',
+          timestamp: new Date().toLocaleTimeString(),
+          initialMargin: initialMargin.toFixed(2),
+          leverage,
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          message: err?.message || 'Order rejected by exchange',
+        });
+      }
     } finally {
       setLoading(false);
     }

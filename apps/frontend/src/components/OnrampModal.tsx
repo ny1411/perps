@@ -52,13 +52,22 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
         setSuccess(false);
       }, 1200);
     } catch (err: any) {
-      // Local simulated deposit fallback if backend engine isn't online
-      setSuccess(true);
-      onDepositSuccess(num);
-      setTimeout(() => {
-        onClose();
-        setSuccess(false);
-      }, 1200);
+      const isOffline =
+        err?.code === 'NETWORK_ERROR' ||
+        err?.code === 'TIMEOUT' ||
+        err?.code === 'HTML_RESPONSE_INSTEAD_OF_JSON';
+
+      if (isOffline) {
+        // Local simulated deposit fallback if backend engine isn't online
+        setSuccess(true);
+        onDepositSuccess(num);
+        setTimeout(() => {
+          onClose();
+          setSuccess(false);
+        }, 1200);
+      } else {
+        setError(err?.message || 'Deposit failed');
+      }
     } finally {
       setLoading(false);
     }

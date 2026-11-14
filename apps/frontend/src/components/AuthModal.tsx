@@ -72,8 +72,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClose();
       }
     } catch (err: any) {
-      // Local fallback mock login if backend is temporarily offline
-      if (err.message && (err.message.includes('fetch') || err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
+      // Local fallback mock login if backend is temporarily offline or unreachable
+      const isOffline =
+        err?.code === 'NETWORK_ERROR' ||
+        err?.code === 'TIMEOUT' ||
+        err?.code === 'HTML_RESPONSE_INSTEAD_OF_JSON' ||
+        (err?.message && (
+          err.message.includes('fetch') ||
+          err.message.includes('Failed to fetch') ||
+          err.message.includes('NetworkError') ||
+          err.message.includes('Unable to reach the server')
+        ));
+
+      if (isOffline) {
         const mockToken = 'mock-jwt-token-' + Date.now();
         const fallbackUser = username.trim() || 'trader1';
         localStorage.setItem('perps_token', mockToken);
