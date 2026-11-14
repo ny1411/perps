@@ -1,7 +1,7 @@
 import { orderbooks } from '../domain/orderbook';
 import { publisher } from '../infrastructure/redis/client';
 
-export async function processClientWebSocketMessage() {
+export async function processClientWebSocketMarketMessage() {
 	try {
 		// for...of waits for await to complete
 		for (const orderbook of orderbooks) {

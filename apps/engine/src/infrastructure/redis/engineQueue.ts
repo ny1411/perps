@@ -2,7 +2,8 @@ import type { ToEngine } from 'commons';
 
 import { client } from './client';
 import { processEngineMessage } from '../../application/processEngineMessage';
-import { processClientWebSocketMessage } from '../../application/processClientWebSocketMessage';
+import { processClientWebSocketMarketMessage } from '../../application/processClientWebSocketMarketMessage';
+import { processClientWebSocketBalanceMessage } from '../../application/processClientWebSocketBalanceMessage';
 
 export async function startEngineQueue() {
 	while (1) {
@@ -44,10 +45,20 @@ export async function startEngineQueue() {
 	}
 }
 
-export async function sendToClientWebSocket() {
+export async function sendMarketDataToClientWebSocket() {
 	while (1) {
 		try {
-			await processClientWebSocketMessage();
+			await processClientWebSocketMarketMessage();
+		} catch (e) {
+			console.error('Failed to process client-side web socket message');
+		}
+	}
+}
+
+export async function sendBalanceDataToClientWebSocket() {
+	while (1) {
+		try {
+			await processClientWebSocketBalanceMessage();
 		} catch (e) {
 			console.error('Failed to process client-side web socket message');
 		}
