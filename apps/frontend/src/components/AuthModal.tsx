@@ -1,17 +1,19 @@
-import React, { useState } from 'react';
-import { apiSignIn, apiSignUp } from '../services/api';
-import { X, Lock, Mail, User, AlertCircle, CheckCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { apiSignIn, apiSignUp, decodeJwt } from '../services/api';
+import { X, Lock, Mail, User, AlertCircle, CheckCircle, ShieldCheck } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAuthSuccess: (token: string, username: string) => void;
+  onAuthSuccess: (token: string, username: string, userId?: string) => void;
+  notice?: string | null;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   onAuthSuccess,
+  notice,
 }) => {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [username, setUsername] = useState('');
@@ -20,6 +22,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setError(null);
+      setSuccessMsg(null);
+    }
+  }, [isOpen, mode]);
 
   if (!isOpen) return null;
 
@@ -34,24 +43,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (password.length < 8) {
           throw new Error('Password must be at least 8 characters');
         }
-        await apiSignUp(username, email, password);
-        setSuccessMsg('Account created successfully! Signing you in...');
-        // Auto sign in after sign up
-        const loginRes = await apiSignIn(username, password);
-        onAuthSuccess(loginRes.token, username);
+        await apiSignUp(username.trim(), email.trim(), password);
+        setSuccessMsg('Account created successfully! Logging you in...');
+        
+        // Auto sign-in after signup using POST /auth/signin
+        const loginRes = await apiSignIn(username.trim(), password);
+        const token = loginRes.token;
+        const decoded = decodeJwt(token);
+        const userId = decoded?.userId;
+
+        localStorage.setItem('perps_token', token);
+        localStorage.setItem('perps_username', username.trim());
+        if (userId) localStorage.setItem('perps_userId', userId);
+
+        onAuthSuccess(token, username.trim(), userId);
         onClose();
       } else {
-        const res = await apiSignIn(username, password);
-        onAuthSuccess(res.token, username);
+        const res = await apiSignIn(username.trim(), password);
+        const token = res.token;
+        const decoded = decodeJwt(token);
+        const userId = decoded?.userId;
+
+        localStorage.setItem('perps_token', token);
+        localStorage.setItem('perps_username', username.trim());
+        if (userId) localStorage.setItem('perps_userId', userId);
+
+        onAuthSuccess(token, username.trim(), userId);
         onClose();
       }
     } catch (err: any) {
-      // Local fallback mock login if backend is not started so testing is immediate
-      if (err.message.includes('fetch') || err.message.includes('Failed to fetch')) {
+      // Local fallback mock login if backend is temporarily offline
+      if (err.message && (err.message.includes('fetch') || err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
         const mockToken = 'mock-jwt-token-' + Date.now();
+        const fallbackUser = username.trim() || 'trader1';
         localStorage.setItem('perps_token', mockToken);
-        localStorage.setItem('perps_username', username || 'trader1');
-        onAuthSuccess(mockToken, username || 'trader1');
+        localStorage.setItem('perps_username', fallbackUser);
+        onAuthSuccess(mockToken, fallbackUser, 'user-mock-123');
         onClose();
       } else {
         setError(err.message || 'Authentication error');
@@ -62,7 +89,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none font-sans">
       <div className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white">
         {/* Close Button */}
         <button
@@ -73,17 +100,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </button>
 
         {/* Brand Header */}
-        <div className="flex flex-col items-center mb-6 text-center">
+        <div className="flex flex-col items-center mb-5 text-center">
           <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center p-1.5 mb-3 shadow-md">
             <img src="/assets/logo.webp" alt="Logo" className="w-9 h-9 object-contain" />
           </div>
           <h2 className="text-lg font-bold">
-            {mode === 'signin' ? 'Sign in to Intelligence DEX' : 'Create an Account'}
+            {mode === 'signin' ? 'Sign In to Access Terminal' : 'Create Trader Account'}
           </h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Access perpetuals trading with up to 50x leverage
+            Authentication is required to access perpetuals trading
           </p>
         </div>
+
+        {/* Notice Message (e.g. redirected from #trade) */}
+        {notice && !error && !successMsg && (
+          <div className="mb-4 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 flex-shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
 
         {/* Tab Toggle */}
         <div className="grid grid-cols-2 gap-1 p-1 bg-[#0d0e14] rounded-lg mb-4 border border-white/5 text-xs">
@@ -109,7 +144,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               mode === 'signup' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
             }`}
           >
-            Sign Up
+            Register
           </button>
         </div>
 
@@ -181,12 +216,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           </div>
 
+          <div className="text-[10px] text-zinc-500 font-mono mt-0.5">
+            Backend route: {mode === 'signin' ? 'POST /auth/signin' : 'POST /auth/signup'}
+          </div>
+
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 mt-2 rounded-lg font-bold text-xs bg-white text-black hover:bg-zinc-200 transition-all shadow-md"
+            className="w-full py-2.5 mt-2 rounded-lg font-bold text-xs bg-white text-black hover:bg-zinc-200 transition-all shadow-md flex items-center justify-center gap-2"
           >
-            {loading ? 'Processing...' : mode === 'signin' ? 'Sign In' : 'Create Account'}
+            {loading ? (
+              <span>Authenticating...</span>
+            ) : mode === 'signin' ? (
+              'Sign In'
+            ) : (
+              'Create Account & Enter Terminal'
+            )}
           </button>
         </form>
       </div>

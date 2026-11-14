@@ -10,6 +10,7 @@ import {
   Radio,
   LogOut,
   User,
+  ShieldAlert,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -19,6 +20,7 @@ interface HeaderProps {
   userSession: UserSession;
   onOpenAuth: () => void;
   onOpenDeposit: () => void;
+  onOpenAdmin: () => void;
   onLogout: () => void;
   onBackToLanding: () => void;
   isWsConnected: boolean;
@@ -31,6 +33,7 @@ export const Header: React.FC<HeaderProps> = ({
   userSession,
   onOpenAuth,
   onOpenDeposit,
+  onOpenAdmin,
   onLogout,
   onBackToLanding,
   isWsConnected,
@@ -116,7 +119,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Center: Live Market Ticker Stats (Backpack & Hyperliquid styled) */}
+      {/* Center: Live Market Ticker Stats */}
       <div className="hidden lg:flex items-center gap-6 overflow-x-auto py-1 text-xs font-sans">
         {/* Mark Price */}
         <div>
@@ -191,7 +194,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Right: Actions, Deposit, Profile */}
+      {/* Right: Actions, Deposit, Profile, Admin */}
       <div className="flex items-center gap-2.5 flex-shrink-0">
         {/* Toggle back to Landing */}
         <button
@@ -200,6 +203,16 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Sparkles className="w-3.5 h-3.5 text-white" />
           <span>Landing View</span>
+        </button>
+
+        {/* Admin Console Route Access */}
+        <button
+          onClick={onOpenAdmin}
+          className="flex items-center gap-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/20 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all"
+          title="Admin & Engine Routes (POST /admin/market, retry, launch)"
+        >
+          <ShieldAlert className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Admin</span>
         </button>
 
         {/* Engine WebSocket Status */}
@@ -215,6 +228,7 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           onClick={onOpenDeposit}
           className="flex items-center gap-1.5 bg-white text-black hover:bg-zinc-200 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-all"
+          title="Deposit Funds (POST /onramp)"
         >
           <Wallet className="w-3.5 h-3.5" />
           <span>Deposit</span>
@@ -236,8 +250,8 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <button
               onClick={onLogout}
-              className="text-zinc-500 hover:text-zinc-300 p-1 rounded transition-colors ml-1"
-              title="Sign Out"
+              className="text-zinc-500 hover:text-red-400 p-1 rounded transition-colors ml-1"
+              title="Sign Out & Lock Terminal"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { SignalWaveBackground } from './SignalWaveBackground';
 
 interface LandingPageProps {
   onNavigateToTrade: () => void;
@@ -124,15 +125,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div className="relative w-full h-full min-h-screen overflow-hidden bg-black select-none">
-      {/* Background Video (Exact URL) */}
-      <div className="bg">
-        <video className="bg-video" autoPlay muted loop playsInline>
-          <source
-            src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260809_012548_ef22562c-c0ae-4816-ad9d-f8922af4e6a7.mp4"
-            type="video/mp4"
-          />
-        </video>
-      </div>
+      <SignalWaveBackground />
 
       {/* Main Single-Viewport Page Composition */}
       <div className="page" id="landing-page">
