@@ -71,7 +71,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 						},
 					],
 					{
-						duration: 450,
+						duration: 600,
 						easing: 'cubic-bezier(0.45, -0.25, 0.8, 0.4)',
 						fill: 'forwards',
 					},
@@ -79,7 +79,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 			});
 		}
 
-		openSignInTimer.current = setTimeout(onOpenSignIn, reduceMotion ? 0 : 800);
+		openSignInTimer.current = setTimeout(onOpenSignIn, reduceMotion ? 0 : 1200);
 
 		if (launchTimer.current) clearTimeout(launchTimer.current);
 		launchTimer.current = setTimeout(() => {
