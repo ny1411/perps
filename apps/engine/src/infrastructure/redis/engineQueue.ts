@@ -46,21 +46,21 @@ export async function startEngineQueue() {
 }
 
 export async function sendMarketDataToClientWebSocket() {
-	while (1) {
+	setInterval(async () => {
 		try {
 			await processClientWebSocketMarketMessage();
 		} catch (e) {
 			console.error('Failed to process client-side web socket message');
 		}
-	}
+	}, 1000);
 }
 
 export async function sendBalanceDataToClientWebSocket() {
-	while (1) {
+	setInterval(async () => {
 		try {
 			await processClientWebSocketBalanceMessage();
 		} catch (e) {
 			console.error('Failed to process client-side web socket message');
 		}
-	}
+	}, 1000);
 }
