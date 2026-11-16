@@ -132,6 +132,7 @@ const AdminPage: React.FC = () => {
   const navigate = useNavigate();
   const [marketForm, setMarketForm] = useState({
     slug: '',
+    symbol: '',
     imageUrl: '',
     wssURL: '',
     httpsURL: '',
@@ -154,7 +155,11 @@ const AdminPage: React.FC = () => {
     setAdminBusy(true);
     setAdminMessage('');
     try {
-      const data = await callAdmin('/admin/market', marketForm);
+      const data = await callAdmin('/admin/market', {
+        ...marketForm,
+        slug: marketForm.slug.trim(),
+        symbol: marketForm.symbol.trim(),
+      });
       setMarketId(data.marketId);
       setAdminMessage(data.message || 'Market created');
     } catch (e: any) {
@@ -212,15 +217,17 @@ const AdminPage: React.FC = () => {
           {(
             [
               ['slug', 'Market slug'],
+              ['symbol', 'Market symbol (for example SOL_USDC)'],
               ['imageUrl', 'Image URL'],
               ['wssURL', 'WebSocket feed URL'],
-              ['httpsURL', 'Depth snapshot URL (?symbol=...)'],
+              ['httpsURL', 'Depth snapshot URL'],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="text-sm text-[#8e8e8e]">
               {label}
               <input
                 required
+                pattern={key === 'symbol' ? '[A-Za-z0-9_-]+' : undefined}
                 value={marketForm[key]}
                 onChange={(e) =>
                   setMarketForm({ ...marketForm, [key]: e.target.value })

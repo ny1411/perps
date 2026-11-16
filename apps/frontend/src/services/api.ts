@@ -515,6 +515,7 @@ export async function apiAdminCreateMarket(
   adminSecret: string,
   params: {
     slug: string;
+    symbol: string;
     imageUrl: string;
     wssURL: string;
     httpsURL: string;

@@ -25,11 +25,10 @@ export class MarketDataClient {
         this.isConnected = true;
         this.stopFallback();
         // Subscribe to depth and trades
-        const symbolFormatted = marketSymbol.replace('-', '_');
         this.ws?.send(
           JSON.stringify({
             method: 'SUBSCRIBE',
-            params: [`depth.${symbolFormatted}`, `trade.${symbolFormatted}`],
+            params: [`depth.${marketSymbol}`, `trade.${marketSymbol}`],
             id: Date.now(),
           })
         );
@@ -37,8 +36,9 @@ export class MarketDataClient {
 
       this.ws.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'orderbook_snapshot' || data.bids) {
+          const message = JSON.parse(event.data);
+          const data = message.data ?? message;
+          if (message.type === 'orderbook_snapshot' || data.bids) {
             this.handleLiveOrderbook(data);
           }
         } catch (e) {
@@ -63,11 +63,10 @@ export class MarketDataClient {
     this.currentMarket = marketSymbol;
     this.currentPrice = basePrice;
     if (this.isConnected && this.ws?.readyState === WebSocket.OPEN) {
-      const symbolFormatted = marketSymbol.replace('-', '_');
       this.ws.send(
         JSON.stringify({
           method: 'SUBSCRIBE',
-          params: [`depth.${symbolFormatted}`, `trade.${symbolFormatted}`],
+          params: [`depth.${marketSymbol}`, `trade.${marketSymbol}`],
           id: Date.now(),
         })
       );

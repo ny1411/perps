@@ -27,6 +27,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
 
   // Create market state
   const [slug, setSlug] = useState('SOL-USDC');
+  const [symbol, setSymbol] = useState('SOL_USDC');
   const [imageUrl, setImageUrl] = useState('https://cryptologos.cc/logos/solana-sol-logo.png');
   const [wssURL, setWssURL] = useState('wss://fstream.binance.com/ws');
   const [httpsURL, setHttpsURL] = useState('https://fapi.binance.com/fapi/v1/depth?symbol=SOLUSDC');
@@ -45,16 +46,19 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
   const loadPreset = (preset: 'SOL' | 'BTC' | 'ETH') => {
     if (preset === 'SOL') {
       setSlug('SOL-USDC');
+      setSymbol('SOL_USDC');
       setImageUrl('https://cryptologos.cc/logos/solana-sol-logo.png');
       setWssURL('wss://fstream.binance.com/ws');
       setHttpsURL('https://fapi.binance.com/fapi/v1/depth?symbol=SOLUSDC');
     } else if (preset === 'BTC') {
       setSlug('BTC-USDC');
+      setSymbol('BTC_USDC');
       setImageUrl('https://cryptologos.cc/logos/bitcoin-btc-logo.png');
       setWssURL('wss://fstream.binance.com/ws');
       setHttpsURL('https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDC');
     } else if (preset === 'ETH') {
       setSlug('ETH-USDC');
+      setSymbol('ETH_USDC');
       setImageUrl('https://cryptologos.cc/logos/ethereum-eth-logo.png');
       setWssURL('wss://fstream.binance.com/ws');
       setHttpsURL('https://fapi.binance.com/fapi/v1/depth?symbol=ETHUSDC');
@@ -75,7 +79,8 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
 
     try {
       const res = await apiAdminCreateMarket(adminSecret, {
-        slug,
+        slug: slug.trim(),
+        symbol: symbol.trim(),
         imageUrl,
         wssURL,
         httpsURL,
@@ -292,6 +297,19 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
             </div>
 
             <div>
+              <label className="block text-[11px] text-zinc-400 mb-1 font-mono">Market Symbol (WebSocket topic)</label>
+              <input
+                type="text"
+                required
+                value={symbol}
+                onChange={(e) => setSymbol(e.target.value)}
+                placeholder="SOL_USDC"
+                pattern="[A-Za-z0-9_-]+"
+                className="w-full bg-[#0d0e14] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-purple-500/50"
+              />
+            </div>
+
+            <div>
               <label className="block text-[11px] text-zinc-400 mb-1 font-mono">Image URL</label>
               <input
                 type="url"
@@ -317,7 +335,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
 
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1 font-mono">
-                HTTPS URL (Depth Snapshot - must have ?symbol=)
+                HTTPS URL (Depth Snapshot)
               </label>
               <input
                 type="url"
