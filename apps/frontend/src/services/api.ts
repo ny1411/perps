@@ -551,7 +551,14 @@ export async function apiAdminLaunchMarket(adminSecret: string, marketId: string
 
 // 9. GET /dashboard (Optional backend route with graceful fallback)
 export async function apiGetDashboard(token: string) {
-  return request<{ balance?: string; availableMargin?: string; unrealizedPnl?: string }>(
+  return request<{
+    status: string;
+    message?: string;
+    balance?: string;
+    availableMargin?: string;
+    unrealizedPnl?: string;
+    markets?: import('../types/exchange').MarketCatalogItem[];
+  }>(
     '/dashboard',
     {
       method: 'GET',

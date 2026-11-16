@@ -1,5 +1,7 @@
 export interface MarketInfo {
   id: string;
+  slug?: string;
+  imageUrl?: string;
   symbol: string;
   baseAsset: string;
   quoteAsset: string;
@@ -15,6 +17,47 @@ export interface MarketInfo {
   maxLeverage: number;
   stepSize: number;
   tickSize: number;
+}
+
+export interface MarketCatalogItem {
+  id: string;
+  slug: string;
+  symbol: string;
+  imageUrl: string;
+}
+
+export function marketCatalogItemToInfo(item: MarketCatalogItem): MarketInfo {
+  const [baseAsset = item.symbol, quoteAsset = ''] = item.symbol.split(/[_-]/);
+  return {
+    id: item.id,
+    slug: item.slug,
+    symbol: item.symbol,
+    imageUrl: item.imageUrl,
+    baseAsset,
+    quoteAsset,
+    // The dashboard endpoint returns configuration; live metrics arrive over WS.
+    markPrice: 0,
+    indexPrice: 0,
+    change24h: 0,
+    high24h: 0,
+    low24h: 0,
+    volume24h: 0,
+    fundingRate: 0,
+    fundingCountdown: '--:--',
+    openInterest: 0,
+    maxLeverage: 20,
+    stepSize: 0.01,
+    tickSize: 0.01,
+  };
+}
+
+export function mergeMarketCatalog(
+  fallback: MarketInfo[],
+  catalog: MarketCatalogItem[],
+): MarketInfo[] {
+  const catalogMarkets = catalog.map(marketCatalogItemToInfo);
+  const catalogIds = new Set(catalogMarkets.map((market) => market.id));
+  return [...catalogMarkets, ...fallback.filter((market) => !catalogIds.has(market.id))];
 }
 
 export interface OrderbookLevel {

@@ -11,7 +11,7 @@ import { AccountOverviewBanner } from './AccountOverviewBanner';
 import { AuthModal } from '../AuthModal';
 import { OnrampModal } from '../OnrampModal';
 import { AdminModal } from '../AdminModal';
-import { MarketInfo } from '../../types/exchange';
+import { MarketInfo, mergeMarketCatalog } from '../../types/exchange';
 import { motion } from 'framer-motion';
 import { isAuthenticated, apiGetDashboard, safeApiCall } from '../../services/api';
 
@@ -120,6 +120,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const [balance, setBalance] = useState<number>(10000);
   const [availableMargin, setAvailableMargin] = useState<number>(9250);
   const [unrealizedPnl, setUnrealizedPnl] = useState<number>(340.5);
+  const [markets, setMarkets] = useState<MarketInfo[]>(DEFAULT_MARKETS);
 
   // Sync tab with route location
   useEffect(() => {
@@ -145,6 +146,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
       if (data.balance !== undefined) setBalance(parseFloat(data.balance) || 0);
       if (data.availableMargin !== undefined) setAvailableMargin(parseFloat(data.availableMargin) || 0);
       if (data.unrealizedPnl !== undefined) setUnrealizedPnl(parseFloat(data.unrealizedPnl) || 0);
+      if (data.markets) setMarkets(mergeMarketCatalog(DEFAULT_MARKETS, data.markets));
     }
   };
 
@@ -189,11 +191,11 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   };
 
   const handleSelectMarket = (market: MarketInfo | string) => {
-    const symbol = typeof market === 'string' ? market : market.symbol;
+    const routeKey = typeof market === 'string' ? market : market.slug || market.symbol;
     if (onNavigate) {
-      onNavigate(`/${symbol}`);
+      onNavigate(`/${encodeURIComponent(routeKey)}`);
     } else {
-      navigate(`/${symbol}`);
+      navigate(`/${encodeURIComponent(routeKey)}`);
     }
   };
 
@@ -226,7 +228,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
       <div className="flex-1 flex flex-col min-w-0 bg-[#000000]">
         {/* 2. Top Header Navigation */}
         <BackpackHeader
-          markets={DEFAULT_MARKETS}
+          markets={markets}
           onSelectMarket={(m) => handleSelectMarket(m)}
           token={token}
           username={username}
@@ -300,7 +302,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                       </button>
                     </div>
                     <MarketsTable
-                      markets={DEFAULT_MARKETS}
+                      markets={markets}
                       onSelectMarket={(m) => handleSelectMarket(m)}
                     />
                   </div>
@@ -322,7 +324,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 
                   {/* Comprehensive Markets Table */}
                   <MarketsTable
-                    markets={DEFAULT_MARKETS}
+                    markets={markets}
                     onSelectMarket={(m) => handleSelectMarket(m)}
                   />
                 </div>

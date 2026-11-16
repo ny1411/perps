@@ -8,6 +8,7 @@ export class MarketDataClient {
   private isConnected = false;
   private fallbackInterval: any = null;
   private currentMarket: string = 'SOL-PERP';
+  private subscribedMarket: string | null = null;
   private currentPrice: number = 182.45;
 
   constructor(url: string = 'ws://localhost:8080') {
@@ -24,14 +25,7 @@ export class MarketDataClient {
       this.ws.onopen = () => {
         this.isConnected = true;
         this.stopFallback();
-        // Subscribe to depth and trades
-        this.ws?.send(
-          JSON.stringify({
-            method: 'SUBSCRIBE',
-            params: [`depth.${marketSymbol}`, `trade.${marketSymbol}`],
-            id: Date.now(),
-          })
-        );
+        this.subscribeMarket(marketSymbol);
       };
 
       this.ws.onmessage = (event) => {
@@ -63,15 +57,12 @@ export class MarketDataClient {
     this.currentMarket = marketSymbol;
     this.currentPrice = basePrice;
     if (this.isConnected && this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(
-        JSON.stringify({
-          method: 'SUBSCRIBE',
-          params: [`depth.${marketSymbol}`, `trade.${marketSymbol}`],
-          id: Date.now(),
-        })
-      );
+      if (this.subscribedMarket && this.subscribedMarket !== marketSymbol) {
+        this.sendMarketSubscription('UNSUBSCRIBE', this.subscribedMarket);
+      }
+      this.subscribeMarket(marketSymbol);
     }
-    this.emitSimulatedData();
+    if (!this.isConnected) this.emitSimulatedData();
   }
 
   public onOrderbook(cb: (data: OrderbookSnapshot) => void) {
@@ -84,6 +75,20 @@ export class MarketDataClient {
 
   public getConnectedStatus(): boolean {
     return this.isConnected;
+  }
+
+  private subscribeMarket(marketSymbol: string) {
+    if (this.subscribedMarket === marketSymbol) return;
+    this.sendMarketSubscription('SUBSCRIBE', marketSymbol);
+    this.subscribedMarket = marketSymbol;
+  }
+
+  private sendMarketSubscription(method: 'SUBSCRIBE' | 'UNSUBSCRIBE', marketSymbol: string) {
+    this.ws?.send(JSON.stringify({
+      method,
+      params: [`depth.${marketSymbol}`, `trade.${marketSymbol}`],
+      id: Date.now(),
+    }));
   }
 
   private handleLiveOrderbook(data: any) {
@@ -105,12 +110,6 @@ export class MarketDataClient {
       depthPercent: 0,
     })).sort((a, b) => a.price - b.price).slice(0, 15);
 
-    if (bidsArr.length === 0 || asksArr.length === 0) {
-      // If server book is currently empty, augment with live depth
-      this.emitSimulatedData();
-      return;
-    }
-
     let cumBids = 0;
     bidsArr.forEach((b) => {
       cumBids += b.size;
@@ -127,9 +126,11 @@ export class MarketDataClient {
     bidsArr.forEach((b) => (b.depthPercent = (b.total / maxCum) * 100));
     asksArr.forEach((a) => (a.depthPercent = (a.total / maxCum) * 100));
 
-    const topBid = bidsArr[0]?.price || this.currentPrice;
-    const topAsk = asksArr[0]?.price || this.currentPrice + 0.05;
-    const spread = Math.max(0, topAsk - topBid);
+    const topBid = bidsArr[0]?.price;
+    const topAsk = asksArr[0]?.price;
+    const spread = topBid !== undefined && topAsk !== undefined
+      ? Math.max(0, topAsk - topBid)
+      : 0;
 
     if (this.onOrderbookCallback) {
       this.onOrderbookCallback({
@@ -137,9 +138,9 @@ export class MarketDataClient {
         bids: bidsArr,
         asks: asksArr,
         spread: spread,
-        spreadPercent: (spread / topAsk) * 100,
-        markPrice: data.markPrice ? parseFloat(data.markPrice) : this.currentPrice,
-        lastTradedPrice: data.lastTradedPrice || this.currentPrice,
+        spreadPercent: topAsk ? (spread / topAsk) * 100 : 0,
+        markPrice: data.markPrice == null ? null : Number(data.markPrice),
+        lastTradedPrice: Number(data.lastTradedPrice) || 0,
       });
     }
   }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MarketInfo, OrderbookSnapshot, Trade, Position, OpenOrder, UserBalance, UserSession } from '../types/exchange';
+import { MarketInfo, OrderbookSnapshot, Trade, Position, OpenOrder, UserBalance, UserSession, mergeMarketCatalog } from '../types/exchange';
 import { MarketDataClient } from '../services/websocket';
 import { Header } from './Header';
 import { Chart } from './Chart';
@@ -8,7 +8,7 @@ import { OrderForm } from './OrderForm';
 import { PositionsTable } from './PositionsTable';
 import { AuthModal } from './AuthModal';
 import { OnrampModal } from './OnrampModal';
-import { isAuthenticated } from '../services/api';
+import { apiGetDashboard, isAuthenticated } from '../services/api';
 
 const DEFAULT_MARKETS: MarketInfo[] = [
   {
@@ -155,7 +155,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
 
   useEffect(() => {
     if (marketSlug) {
-      const found = markets.find((m) => m.id.toLowerCase() === marketSlug.toLowerCase() || m.symbol.toLowerCase() === marketSlug.toLowerCase() || m.baseAsset.toLowerCase() === marketSlug.toLowerCase());
+      const found = markets.find((m) => m.slug?.toLowerCase() === marketSlug.toLowerCase() || m.id.toLowerCase() === marketSlug.toLowerCase() || m.symbol.toLowerCase() === marketSlug.toLowerCase() || m.baseAsset.toLowerCase() === marketSlug.toLowerCase());
       if (found) setCurrentMarket(found);
     }
   }, [marketSlug, markets]);
@@ -171,6 +171,14 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
         username: savedUser || 'Trader',
       }));
     }
+  }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem('perps_token');
+    if (!token) return;
+    apiGetDashboard(token).then((data) => {
+      if (data.markets) setMarkets(mergeMarketCatalog(DEFAULT_MARKETS, data.markets));
+    }).catch((error) => console.error('Unable to load market catalogue:', error));
   }, []);
 
   // Initialize market data WebSocket client
@@ -226,6 +234,12 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
       client.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (clientRef.current) {
+      clientRef.current.setMarket(currentMarket.symbol, currentMarket.markPrice);
+    }
+  }, [currentMarket.id, currentMarket.symbol]);
 
   // Handle market switch
   const handleSelectMarket = (m: MarketInfo) => {
