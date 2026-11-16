@@ -10,7 +10,9 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/ws": "^8.18.2",
+    "jsonwebtoken": "^9.0.3",
     "redis": "^6.3.0",
     "ws": "^8.22.2"
   }
