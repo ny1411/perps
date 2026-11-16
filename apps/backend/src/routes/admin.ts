@@ -7,10 +7,12 @@ import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEng
 export const adminRoute = Router();
 
 adminRoute.post('/market', async (req, res) => {
-	const { slug, imageUrl, wssURL, httpsURL } = req.body ?? {};
+	const { slug, symbol, imageUrl, wssURL, httpsURL } = req.body ?? {};
 	if (
 		typeof slug !== 'string' ||
 		!slug.trim() ||
+		typeof symbol !== 'string' ||
+		!symbol.trim() ||
 		typeof imageUrl !== 'string' ||
 		!imageUrl.trim() ||
 		!URL.canParse(imageUrl.trim()) ||
@@ -35,14 +37,20 @@ adminRoute.post('/market', async (req, res) => {
 	const wsUrl = new URL(wssURL.trim());
 	const httpUrl = new URL(httpsURL.trim());
 	if (wsUrl.protocol !== 'wss:' && wsUrl.protocol !== 'ws:') {
-		return res.status(400).json({ status: 'error', message: 'WebSocket URL must use WS or WSS' });
+		return res
+			.status(400)
+			.json({ status: 'error', message: 'WebSocket URL must use WS or WSS' });
 	}
 	if (httpUrl.protocol !== 'https:' && httpUrl.protocol !== 'http:') {
-		return res.status(400).json({ status: 'error', message: 'HTTP URL must use HTTP or HTTPS' });
+		return res
+			.status(400)
+			.json({ status: 'error', message: 'HTTP URL must use HTTP or HTTPS' });
 	}
-	const symbol = new URLSearchParams(httpUrl.search).get('symbol');
 	if (!symbol) {
-		return res.status(400).json({ status: 'error', message: 'HTTP URL must include a symbol query parameter' });
+		return res.status(400).json({
+			status: 'error',
+			message: 'HTTP URL must include a symbol query parameter',
+		});
 	}
 
 	const token = req.headers.token;
@@ -65,6 +73,7 @@ adminRoute.post('/market', async (req, res) => {
 		const response = await prisma.market.create({
 			data: {
 				slug: slug.trim(),
+				symbol: symbol.trim(),
 				imageUrl: url.toString(),
 				wssURL: wsUrl.toString(),
 				httpsURL: httpUrl.toString(),
@@ -77,9 +86,9 @@ adminRoute.post('/market', async (req, res) => {
 			const queueLoopbackResponse = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: marketId,
+				symbol: symbol,
 				wssURL: wsUrl.toString(),
 				httpsURL: httpUrl.toString(),
-				symbol,
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {
@@ -143,9 +152,9 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 			const reply = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: market.id,
+				symbol: market.symbol,
 				wssURL: market.wssURL,
 				httpsURL: market.httpsURL,
-				symbol: new URLSearchParams(new URL(market.httpsURL).search).get('symbol') ?? market.slug,
 			});
 
 			if (reply.status !== 'accepted') {
@@ -202,10 +211,10 @@ adminRoute.post('/markets/launch', async (req, res) => {
 	}
 
 	try {
-		const response = await prisma.market.findFirst({
+		const market = await prisma.market.findFirst({
 			where: { id: marketId },
 		});
-		if (!response) {
+		if (!market) {
 			return res.status(404).json({
 				status: 'error',
 				message: 'Market not found',
@@ -216,9 +225,9 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			const queueLoopbackResponse = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: marketId,
-				wssURL: response.wssURL,
-				httpsURL: response.httpsURL,
-				symbol: new URLSearchParams(new URL(response.httpsURL).search).get('symbol') ?? response.slug,
+				symbol: market.symbol,
+				wssURL: market.wssURL,
+				httpsURL: market.httpsURL,
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {

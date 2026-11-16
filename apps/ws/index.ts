@@ -6,6 +6,7 @@ type PriceLevel = [string, string];
 type MarketConfig = {
 	id: string;
 	slug: string;
+	symbol: string;
 	wssURL: string;
 	httpsURL: string;
 };
@@ -185,6 +186,7 @@ async function syncMarkets() {
 		select: {
 			id: true,
 			slug: true,
+			symbol: true,
 			wssURL: true,
 			httpsURL: true,
 		},

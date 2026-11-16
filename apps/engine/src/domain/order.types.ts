@@ -20,6 +20,7 @@ export interface Orderbook {
 	lastTradedPrice: number;
 	markPrice: string | null;
 	marketId: string;
+	symbol: string;
 }
 
 export type MatchFill = {

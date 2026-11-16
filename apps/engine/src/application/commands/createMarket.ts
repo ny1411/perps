@@ -20,6 +20,7 @@ export async function handleCreateMarket(message: createOrderMessage) {
 			lastTradedPrice: -1,
 			markPrice: null,
 			marketId: message.marketId,
+			symbol: message.symbol,
 		});
 	}
 	console.log('Created new market');

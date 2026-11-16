@@ -10,6 +10,7 @@ export async function processClientWebSocketMarketMessage() {
 
 			const snapshot = {
 				marketId: orderbook.marketId,
+				symbol: orderbook.symbol,
 				bids: Object.fromEntries(bids),
 				asks: Object.fromEntries(asks),
 				markPrice: orderbook.markPrice,
