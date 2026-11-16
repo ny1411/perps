@@ -35,9 +35,67 @@ export function createApp() {
 
 	app.use('/auth', authRouter);
 
+	app.get('/dashboard', authMiddleware, async (req, res) => {
+		try {
+			const userId: string = req.userId!;
+			if (!userId) {
+				return res.status(400).json({
+					status: 'error',
+					message: 'Unauthorized access',
+				});
+			}
+
+			try {
+				const markets = await prisma.market.findMany({
+					select: {
+						id: true,
+						slug: true,
+						symbol: true,
+						imageUrl: true,
+					},
+				});
+
+				return res.status(200).json({
+					status: 'success',
+					message: 'Fetched markets from database successfully',
+					markets,
+				});
+			} catch (e) {
+				if (e instanceof Prisma.PrismaClientKnownRequestError) {
+					const { code, message } = getPrismaErrorDetails(e);
+					return res.status(code!).json({
+						status: 'error',
+						message: message,
+					});
+				}
+
+				const message =
+					e instanceof Error ? e.message : 'Engine did not respond';
+
+				return res.status(400).json({
+					status: 'error',
+					message: message,
+				});
+			}
+		} catch (e) {
+			return res.status(500).json({
+				status: 'error',
+				message: 'Internal server error',
+				error: e,
+			});
+		}
+	});
+
 	app.post('/onramp', authMiddleware, async (req, res) => {
 		try {
 			const userId: string = req.userId!;
+			if (!userId) {
+				return res.status(400).json({
+					status: 'error',
+					message: 'Unauthorized access',
+				});
+			}
+
 			const { amount } = req.body;
 			if (!isPositiveDecimalString(amount) || !isGreaterThanZero(amount)) {
 				return res.status(400).json({
