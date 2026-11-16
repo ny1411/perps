@@ -8,14 +8,15 @@ export const publisher = await createClient()
 	.on('error', (e) => console.log('Redis client error: ', e))
 	.connect();
 
-/* 
-run only once, when engine has to setup
+async function ensureGroup(stream: string, group: string) {
+	try {
+		await client.xGroupCreate(stream, group, '$', { MKSTREAM: true });
+	} catch (error) {
+		if (!(error instanceof Error) || !error.message.includes('BUSYGROUP')) {
+			throw error;
+		}
+	}
+}
 
-client.xGroupCreate('engine', 'engine', '$', {
- 	MKSTREAM: true,
- });
-
-client.xGroupCreate('client-ws', 'client-ws', '$', {
- 	MKSTREAM: true,
- });
-*/
+await ensureGroup('engine', 'engine');
+await ensureGroup('client-ws', 'client-ws');
