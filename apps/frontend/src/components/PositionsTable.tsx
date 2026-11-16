@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Position, OpenOrder, UserBalance } from '../types/exchange';
 import { apiCancelOrder } from '../services/api';
-import { XCircle, Layers, CheckCircle, RefreshCw } from 'lucide-react';
+import { XCircle, Layers, CheckCircle } from 'lucide-react';
 
 interface PositionsTableProps {
   positions: Position[];
@@ -9,7 +9,6 @@ interface PositionsTableProps {
   balances: UserBalance[];
   token: string | null;
   onCancelOrder: (orderId: string) => void;
-  onClosePosition: (positionId: string) => void;
   onOpenDeposit: () => void;
 }
 
@@ -19,20 +18,23 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
   balances,
   token,
   onCancelOrder,
-  onClosePosition,
   onOpenDeposit,
 }) => {
   const [activeTab, setActiveTab] = useState<'positions' | 'orders' | 'history' | 'balances'>('positions');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handleCancel = async (marketId: string, orderId: string) => {
-    if (token) {
-      try {
-        await apiCancelOrder(token, marketId, orderId);
-      } catch (e) {
-        // Continue to cancel locally
-      }
+    if (!token) {
+      setActionError('Sign in again to cancel this order.');
+      return;
     }
-    onCancelOrder(orderId);
+    setActionError(null);
+    try {
+      await apiCancelOrder(token, marketId, orderId);
+      onCancelOrder(orderId);
+    } catch (error: any) {
+      setActionError(error?.message || 'Unable to cancel this order.');
+    }
   };
 
   return (
@@ -92,6 +94,11 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
 
       {/* Tab Content */}
       <div className="flex-1 overflow-y-auto p-2">
+        {actionError && (
+          <p role="alert" className="mb-2 rounded-lg border border-red-500/20 bg-red-500/10 p-2 text-red-300">
+            {actionError}
+          </p>
+        )}
         {activeTab === 'positions' && (
           <div>
             {positions.length === 0 ? (
@@ -143,10 +150,11 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                         </td>
                         <td className="text-right">
                           <button
-                            onClick={() => onClosePosition(pos.id)}
-                            className="bg-white/10 hover:bg-white/20 text-zinc-200 px-2.5 py-1 rounded text-[10px] transition-colors"
+                            disabled
+                            title="Position closing is not available yet"
+                            className="bg-white/5 text-zinc-500 px-2.5 py-1 rounded text-[10px] cursor-not-allowed"
                           >
-                            Close Market
+                            Close unavailable
                           </button>
                         </td>
                       </tr>
@@ -206,6 +214,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                       <td className="text-right">
                         <button
                           onClick={() => handleCancel(ord.marketId, ord.id)}
+                          aria-label={`Cancel ${ord.symbol} order`}
                           className="text-zinc-400 hover:text-red-400 transition-colors p-1"
                           title="Cancel Order"
                         >
@@ -222,7 +231,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
 
         {activeTab === 'history' && (
           <div className="text-zinc-400 text-center py-6">
-            <p>Past completed trades are permanently settled and recorded on the engine log.</p>
+            <p>Trade history is not available yet.</p>
           </div>
         )}
 
@@ -237,30 +246,34 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                 + Deposit Funds
               </button>
             </div>
-            <table className="w-full text-left font-mono text-[11px]">
-              <thead>
-                <tr className="text-zinc-500 uppercase font-sans text-[10px] border-b border-white/5 pb-1">
-                  <th className="py-1">Asset</th>
-                  <th>Total Balance</th>
-                  <th>Available Margin</th>
-                  <th>Locked in Orders/Positions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {balances.map((b) => (
-                  <tr key={b.currency} className="hover:bg-white/[0.02]">
-                    <td className="py-2 font-bold text-white font-sans">{b.currency}</td>
-                    <td>${b.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td className="text-emerald-400 font-semibold">
-                      ${b.available.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="text-zinc-400">
-                      ${b.locked.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
+            {balances.length === 0 ? (
+              <p className="py-8 text-center text-zinc-500">No balances are available.</p>
+            ) : (
+              <table className="w-full text-left font-mono text-[11px]">
+                <thead>
+                  <tr className="text-zinc-500 uppercase font-sans text-[10px] border-b border-white/5 pb-1">
+                    <th className="py-1">Asset</th>
+                    <th>Total Balance</th>
+                    <th>Available Margin</th>
+                    <th>Locked in Orders/Positions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {balances.map((b) => (
+                    <tr key={b.currency} className="hover:bg-white/[0.02]">
+                      <td className="py-2 font-bold text-white font-sans">{b.currency}</td>
+                      <td>${b.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                      <td className="text-emerald-400 font-semibold">
+                        ${b.available.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="text-zinc-400">
+                        ${b.locked.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
       </div>

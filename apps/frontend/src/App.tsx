@@ -23,12 +23,17 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
     setAuthed(isAuthenticated());
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'perps_token') {
+      if (e.key === 'perps_token' || e.key === null) {
         setAuthed(isAuthenticated());
       }
     };
+    const handleAuthExpired = () => setAuthed(false);
     window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    window.addEventListener('perps:auth-expired', handleAuthExpired);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('perps:auth-expired', handleAuthExpired);
+    };
   }, [location.pathname]);
 
   if (!authed) {

@@ -6,6 +6,7 @@ import { Sliders, ShieldAlert, CheckCircle2, AlertCircle } from 'lucide-react';
 interface OrderFormProps {
   market: MarketInfo;
   userSession: UserSession;
+  marketDataConnected: boolean;
   selectedPrice: number | null;
   onOpenAuth: () => void;
   onOpenDeposit: () => void;
@@ -15,6 +16,7 @@ interface OrderFormProps {
 export const OrderForm: React.FC<OrderFormProps> = ({
   market,
   userSession,
+  marketDataConnected,
   selectedPrice,
   onOpenAuth,
   onOpenDeposit,
@@ -30,6 +32,10 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   const [stopLoss, setStopLoss] = useState('');
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    setLeverage((current) => Math.min(current, market.maxLeverage || 50));
+  }, [market.id, market.maxLeverage]);
 
   // Sync price when clicked in orderbook
   useEffect(() => {
@@ -61,7 +67,11 @@ export const OrderForm: React.FC<OrderFormProps> = ({
       onOpenDeposit();
       return;
     }
-    const availableForMargin = userSession.availableMargin || userSession.balance;
+    const availableForMargin = userSession.availableMargin;
+    if (availableForMargin <= 0) {
+      setFeedback({ type: 'error', message: 'No available margin to size this order.' });
+      return;
+    }
     const maxMargin = availableForMargin * (pct / 100);
     const maxNotional = maxMargin * leverage;
     const calculatedQty = (maxNotional / numPrice).toFixed(2);
@@ -77,12 +87,22 @@ export const OrderForm: React.FC<OrderFormProps> = ({
       return;
     }
 
+    if (!marketDataConnected) {
+      setFeedback({ type: 'error', message: 'Live market data is unavailable. Orders are disabled.' });
+      return;
+    }
+
     if (numQty <= 0) {
       setFeedback({ type: 'error', message: 'Enter a valid order quantity' });
       return;
     }
 
-    if (initialMargin > (userSession.availableMargin || userSession.balance)) {
+    if (orderType === 'limit' && (!Number.isFinite(Number(price)) || Number(price) <= 0)) {
+      setFeedback({ type: 'error', message: 'Enter a valid limit price' });
+      return;
+    }
+
+    if (initialMargin > userSession.availableMargin) {
       setFeedback({
         type: 'error',
         message: 'Insufficient margin balance. Please deposit funds.',
@@ -122,39 +142,10 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         leverage,
       });
     } catch (err: any) {
-      const isOffline =
-        err?.code === 'NETWORK_ERROR' ||
-        err?.code === 'TIMEOUT' ||
-        err?.code === 'HTML_RESPONSE_INSTEAD_OF_JSON';
-
-      if (isOffline) {
-        // Local fallback simulation so the user can experience seamless test orders even if backend engine is offline
-        const mockOrderId = 'order-' + Math.random().toString(36).substring(2, 8);
-        setFeedback({
-          type: 'success',
-          message: `Order accepted locally (Simulated): ${mockOrderId}`,
-        });
-
-        onOrderSuccess({
-          id: mockOrderId,
-          marketId: market.id,
-          symbol: market.symbol,
-          type: orderType,
-          side: side,
-          price: numPrice,
-          qty: numQty,
-          filledQty: orderType === 'market' ? numQty : 0,
-          status: orderType === 'market' ? 'Filled' : 'Open',
-          timestamp: new Date().toLocaleTimeString(),
-          initialMargin: initialMargin.toFixed(2),
-          leverage,
-        });
-      } else {
-        setFeedback({
-          type: 'error',
-          message: err?.message || 'Order rejected by exchange',
-        });
-      }
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Order rejected by exchange',
+      });
     } finally {
       setLoading(false);
     }
@@ -237,7 +228,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           />
 
           <div className="flex items-center justify-between mt-2 gap-1">
-            {[5, 10, 20, 50].map((lev) => (
+            {[5, 10, 20, 50].filter((lev) => lev <= (market.maxLeverage || 50)).map((lev) => (
               <button
                 key={lev}
                 type="button"
@@ -280,7 +271,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
             <span>Amount</span>
             <span>
-              Avail: ${(userSession.availableMargin || userSession.balance || 0).toFixed(2)}
+              Avail: ${(userSession.availableMargin || 0).toFixed(2)}
             </span>
           </div>
           <div className="relative">
@@ -371,6 +362,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         {/* Feedback message */}
         {feedback && (
           <div
+            role={feedback.type === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
             className={`p-2 rounded-lg text-xs flex items-center gap-1.5 ${
               feedback.type === 'success'
                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
@@ -391,8 +384,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           {userSession.token ? (
             <button
               type="submit"
-              disabled={loading}
-              className={`w-full py-3 rounded-lg font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2 ${
+              disabled={loading || !marketDataConnected}
+              className={`w-full py-3 rounded-lg font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 ${
                 side === 'buy'
                   ? 'bg-trade-green hover:bg-emerald-400 text-black'
                   : 'bg-trade-red hover:bg-rose-600 text-white'
@@ -400,6 +393,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
             >
               {loading ? (
                 <span>Executing...</span>
+              ) : !marketDataConnected ? (
+                <span>Market Data Unavailable</span>
               ) : (
                 <span>
                   {side === 'buy' ? 'Place Buy / Long' : 'Place Sell / Short'}

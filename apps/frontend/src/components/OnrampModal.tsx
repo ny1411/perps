@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { apiOnramp } from '../services/api';
-import { X, Wallet, CheckCircle2, AlertCircle, ArrowRight, CreditCard, Building2, Coins } from 'lucide-react';
+import { X, Wallet, CheckCircle2, AlertCircle, ArrowRight, Coins } from 'lucide-react';
 
 interface OnrampModalProps {
   isOpen: boolean;
@@ -18,7 +18,6 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
   onOpenAuth,
 }) => {
   const [amount, setAmount] = useState('1000');
-  const [method, setMethod] = useState<'card' | 'ach' | 'crypto'>('crypto');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -36,8 +35,8 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
     }
 
     const num = parseFloat(amount);
-    if (isNaN(num) || num <= 0) {
-      setError('Please enter a valid positive deposit amount');
+    if (!Number.isFinite(num) || num < 10) {
+      setError('Enter a deposit amount of at least 10 USDC');
       return;
     }
 
@@ -52,22 +51,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
         setSuccess(false);
       }, 1200);
     } catch (err: any) {
-      const isOffline =
-        err?.code === 'NETWORK_ERROR' ||
-        err?.code === 'TIMEOUT' ||
-        err?.code === 'HTML_RESPONSE_INSTEAD_OF_JSON';
-
-      if (isOffline) {
-        // Local simulated deposit fallback if backend engine isn't online
-        setSuccess(true);
-        onDepositSuccess(num);
-        setTimeout(() => {
-          onClose();
-          setSuccess(false);
-        }, 1200);
-      } else {
-        setError(err?.message || 'Deposit failed');
-      }
+      setError(err?.message || 'Deposit failed');
     } finally {
       setLoading(false);
     }
@@ -75,10 +59,17 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none">
-      <div className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white font-sans">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deposit-title"
+        className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white font-sans"
+      >
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close deposit dialog"
           className="absolute top-4 right-4 text-zinc-400 hover:text-white transition-colors"
         >
           <X className="w-5 h-5" />
@@ -89,77 +80,40 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
             <Wallet className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold">Deposit Collateral</h3>
-            <p className="text-xs text-zinc-400">Instant funding to exchange balance</p>
+            <h3 id="deposit-title" className="text-base font-bold">Deposit Collateral</h3>
+            <p className="text-xs text-zinc-400">Request a USDC balance top-up.</p>
           </div>
         </div>
 
         {error && (
-          <div className="mb-4 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+          <div role="alert" className="mb-4 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {success && (
-          <div className="mb-4 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2">
+          <div role="status" className="mb-4 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
             <span>Deposit successful! Funds available for trading.</span>
           </div>
         )}
 
         <form onSubmit={handleDeposit} className="flex flex-col gap-4">
-          {/* Method Selector */}
           <div>
             <label className="block text-[11px] font-medium text-zinc-400 mb-1.5 uppercase font-mono">
-              Deposit Method
+              Deposit Asset
             </label>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setMethod('crypto')}
-                className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all ${
-                  method === 'crypto'
-                    ? 'border-white bg-white/10 text-white font-semibold'
-                    : 'border-white/5 bg-[#0d0e14] text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Coins className="w-4 h-4" />
-                <span className="text-[10px]">Crypto (USDC)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMethod('card')}
-                className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all ${
-                  method === 'card'
-                    ? 'border-white bg-white/10 text-white font-semibold'
-                    : 'border-white/5 bg-[#0d0e14] text-zinc-400 hover:text-white'
-                }`}
-              >
-                <CreditCard className="w-4 h-4" />
-                <span className="text-[10px]">Card / Apple</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMethod('ach')}
-                className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition-all ${
-                  method === 'ach'
-                    ? 'border-white bg-white/10 text-white font-semibold'
-                    : 'border-white/5 bg-[#0d0e14] text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Building2 className="w-4 h-4" />
-                <span className="text-[10px]">Bank / ACH</span>
-              </button>
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#0d0e14] p-3 text-xs text-white">
+              <Coins className="w-4 h-4" />
+              USDC
             </div>
           </div>
 
           {/* Amount Input */}
           <div>
             <div className="flex justify-between items-center text-[11px] font-medium text-zinc-400 mb-1 uppercase font-mono">
-              <span>Deposit Amount</span>
+              <label htmlFor="deposit-amount">Deposit Amount</label>
               <span>Min: $10</span>
             </div>
             <div className="relative">
@@ -167,6 +121,8 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
                 type="number"
                 step="1"
                 min="10"
+                required
+                id="deposit-amount"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 className="w-full bg-[#0d0e14] border border-white/10 focus:border-white/30 rounded-xl px-3 py-2.5 text-sm text-white font-mono outline-none"
@@ -193,12 +149,12 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
 
           <div className="bg-[#0d0e14] p-3 rounded-xl border border-white/5 text-[11px] font-mono text-zinc-400 flex flex-col gap-1">
             <div className="flex justify-between">
-              <span>Transfer Fee</span>
-              <span className="text-emerald-400 font-bold">$0.00 (Zero Fee)</span>
+              <span>Network fee</span>
+              <span className="text-white">Shown by the funding service</span>
             </div>
             <div className="flex justify-between">
-              <span>Settlement Time</span>
-              <span className="text-white">Instant (&lt;1s)</span>
+              <span>Processing time</span>
+              <span className="text-white">May vary</span>
             </div>
           </div>
 
@@ -208,7 +164,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
             className="w-full py-3 rounded-xl font-bold text-xs bg-white text-black hover:bg-zinc-200 transition-all flex items-center justify-center gap-2 shadow-lg"
           >
             {loading ? (
-              <span>Confirming Deposit...</span>
+              <span>Submitting request...</span>
             ) : (
               <>
                 <span>Deposit ${amount} USDC</span>

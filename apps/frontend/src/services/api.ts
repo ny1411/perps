@@ -26,7 +26,6 @@ export function decodeJwt(token: string): DecodedToken | null {
 
 export function isTokenValid(token: string | null): boolean {
   if (!token) return false;
-  if (token.startsWith('mock-')) return true;
   const decoded = decodeJwt(token);
   if (!decoded) return false;
   if (decoded.exp && decoded.exp * 1000 <= Date.now()) {

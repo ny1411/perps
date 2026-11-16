@@ -72,28 +72,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClose();
       }
     } catch (err: any) {
-      // Local fallback mock login if backend is temporarily offline or unreachable
-      const isOffline =
-        err?.code === 'NETWORK_ERROR' ||
-        err?.code === 'TIMEOUT' ||
-        err?.code === 'HTML_RESPONSE_INSTEAD_OF_JSON' ||
-        (err?.message && (
-          err.message.includes('fetch') ||
-          err.message.includes('Failed to fetch') ||
-          err.message.includes('NetworkError') ||
-          err.message.includes('Unable to reach the server')
-        ));
-
-      if (isOffline) {
-        const mockToken = 'mock-jwt-token-' + Date.now();
-        const fallbackUser = username.trim() || 'trader1';
-        localStorage.setItem('perps_token', mockToken);
-        localStorage.setItem('perps_username', fallbackUser);
-        onAuthSuccess(mockToken, fallbackUser, 'user-mock-123');
-        onClose();
-      } else {
-        setError(err.message || 'Authentication error');
-      }
+      setError(err?.message || 'Authentication error');
     } finally {
       setLoading(false);
     }
@@ -101,10 +80,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none font-sans">
-      <div className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-title"
+        className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white"
+      >
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Close sign-in dialog"
           className="absolute top-4 right-4 text-zinc-400 hover:text-white transition-colors"
         >
           <X className="w-5 h-5" />
@@ -115,7 +101,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center p-1.5 mb-3 shadow-md">
             <img src="/assets/logo.webp" alt="Logo" className="w-9 h-9 object-contain" />
           </div>
-          <h2 className="text-lg font-bold">
+          <h2 id="auth-title" className="text-lg font-bold">
             {mode === 'signin' ? 'Sign In to Access Terminal' : 'Create Trader Account'}
           </h2>
           <p className="text-xs text-zinc-400 mt-1">
@@ -160,14 +146,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {error && (
-          <div className="mb-4 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+          <div role="alert" className="mb-4 p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {successMsg && (
-          <div className="mb-4 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2">
+          <div role="status" className="mb-4 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2">
             <CheckCircle className="w-4 h-4 flex-shrink-0" />
             <span>{successMsg}</span>
           </div>
@@ -175,13 +161,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+            <label htmlFor="auth-username" className="block text-[11px] font-medium text-zinc-400 mb-1">
               Username
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
                 type="text"
+                id="auth-username"
+                autoComplete="username"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -193,13 +181,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {mode === 'signup' && (
             <div>
-              <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+              <label htmlFor="auth-email" className="block text-[11px] font-medium text-zinc-400 mb-1">
                 Email
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
                 <input
                   type="email"
+                  id="auth-email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -211,13 +201,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           <div>
-            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+            <label htmlFor="auth-password" className="block text-[11px] font-medium text-zinc-400 mb-1">
               Password {mode === 'signup' && '(min 8 chars)'}
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
                 type="password"
+                id="auth-password"
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

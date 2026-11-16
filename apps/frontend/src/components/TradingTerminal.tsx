@@ -103,47 +103,15 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
     token: null,
     userId: null,
     username: null,
-    balance: 5000.0,
-    availableMargin: 5000.0,
-    lockedMargin: 0.0,
+    balance: 0,
+    availableMargin: 0,
+    lockedMargin: 0,
   });
 
-  const [positions, setPositions] = useState<Position[]>([
-    {
-      id: 'pos-1',
-      marketId: 'SOL-PERP',
-      symbol: 'SOL-PERP',
-      side: 'long',
-      size: 15.0,
-      entryPrice: 178.20,
-      markPrice: 182.45,
-      liquidationPrice: 161.50,
-      margin: 273.68,
-      leverage: 10,
-      pnl: 63.75,
-      pnlPercent: 23.3,
-    },
-  ]);
-
-  const [openOrders, setOpenOrders] = useState<OpenOrder[]>([
-    {
-      id: 'ord-101',
-      marketId: 'SOL-PERP',
-      symbol: 'SOL-PERP',
-      type: 'limit',
-      side: 'buy',
-      price: 176.50,
-      qty: 10.0,
-      filledQty: 0.0,
-      status: 'Open',
-      timestamp: '14:22:05',
-    },
-  ]);
-
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [openOrders, setOpenOrders] = useState<OpenOrder[]>([]);
   const [balances, setBalances] = useState<UserBalance[]>([
-    { currency: 'USDC', total: 5000.0, available: 4726.32, locked: 273.68 },
-    { currency: 'SOL', total: 2.5, available: 2.5, locked: 0.0 },
-    { currency: 'BTC', total: 0.05, available: 0.05, locked: 0.0 },
+    { currency: 'USDC', total: 0, available: 0, locked: 0 },
   ]);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -177,6 +145,39 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
     const token = localStorage.getItem('perps_token');
     if (!token) return;
     apiGetDashboard(token).then((data) => {
+      setSession((prev) => {
+        const balance = data.balance !== undefined ? parseFloat(data.balance) || 0 : prev.balance;
+        const availableMargin = data.availableMargin !== undefined
+          ? parseFloat(data.availableMargin) || 0
+          : prev.availableMargin;
+        return {
+          ...prev,
+          balance,
+          availableMargin,
+          lockedMargin: data.balance !== undefined || data.availableMargin !== undefined
+            ? Math.max(balance - availableMargin, 0)
+            : prev.lockedMargin,
+        };
+      });
+      if (data.balance !== undefined || data.availableMargin !== undefined) {
+        const total = data.balance !== undefined ? parseFloat(data.balance) || 0 : undefined;
+        const available = data.availableMargin !== undefined
+          ? parseFloat(data.availableMargin) || 0
+          : undefined;
+        setBalances((prev) => {
+          const usdcBalance = {
+            currency: 'USDC',
+            total: total ?? prev.find((balance) => balance.currency === 'USDC')?.total ?? 0,
+            available: available ?? prev.find((balance) => balance.currency === 'USDC')?.available ?? 0,
+            locked: Math.max(
+              (total ?? prev.find((balance) => balance.currency === 'USDC')?.total ?? 0) -
+                (available ?? prev.find((balance) => balance.currency === 'USDC')?.available ?? 0),
+              0,
+            ),
+          };
+          return [usdcBalance, ...prev.filter((balance) => balance.currency !== 'USDC')];
+        });
+      }
       if (data.markets) setMarkets(mergeMarketCatalog(DEFAULT_MARKETS, data.markets));
     }).catch((error) => console.error('Unable to load market catalogue:', error));
   }, []);
@@ -346,22 +347,6 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
     setOpenOrders((prev) => prev.filter((o) => o.id !== orderId));
   };
 
-  const handleClosePosition = (positionId: string) => {
-    setPositions((prev) => {
-      const pos = prev.find((p) => p.id === positionId);
-      if (pos) {
-        // Return margin + realized pnl to available balance
-        setSession((s) => ({
-          ...s,
-          balance: s.balance + pos.pnl,
-          availableMargin: s.availableMargin + pos.margin + pos.pnl,
-          lockedMargin: Math.max(0, s.lockedMargin - pos.margin),
-        }));
-      }
-      return prev.filter((p) => p.id !== positionId);
-    });
-  };
-
   return (
     <div className="flex flex-col h-screen w-screen bg-[#0a0b0e] text-white overflow-hidden font-sans">
       {/* 1. Header with Tickers & Actions */}
@@ -393,7 +378,6 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
               balances={balances}
               token={session.token}
               onCancelOrder={handleCancelOrder}
-              onClosePosition={handleClosePosition}
               onOpenDeposit={() => setDepositModalOpen(true)}
             />
           </div>
@@ -413,6 +397,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
           <OrderForm
             market={currentMarket}
             userSession={session}
+            marketDataConnected={isWsConnected}
             selectedPrice={selectedPrice}
             onOpenAuth={() => setAuthModalOpen(true)}
             onOpenDeposit={() => setDepositModalOpen(true)}

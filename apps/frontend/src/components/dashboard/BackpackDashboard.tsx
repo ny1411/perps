@@ -117,9 +117,9 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   // User state
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('perps_token'));
   const [username, setUsername] = useState<string | null>(() => localStorage.getItem('perps_username'));
-  const [balance, setBalance] = useState<number>(10000);
-  const [availableMargin, setAvailableMargin] = useState<number>(9250);
-  const [unrealizedPnl, setUnrealizedPnl] = useState<number>(340.5);
+  const [balance, setBalance] = useState<number>(0);
+  const [availableMargin, setAvailableMargin] = useState<number>(0);
+  const [unrealizedPnl, setUnrealizedPnl] = useState<number>(0);
   const [markets, setMarkets] = useState<MarketInfo[]>(DEFAULT_MARKETS);
 
   // Sync tab with route location

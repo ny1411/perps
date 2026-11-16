@@ -13,20 +13,6 @@ window.addEventListener('unhandledrejection', (event) => {
   }
 });
 
-// Hide static placeholder when React takes over
-const staticLanding = document.getElementById('landing-page');
-if (staticLanding) {
-  staticLanding.style.display = 'none';
-}
-const mobileMenu = document.querySelector('.mobile-menu') as HTMLElement;
-if (mobileMenu) {
-  mobileMenu.style.display = 'none';
-}
-const mobileOverlay = document.querySelector('.mobile-overlay') as HTMLElement;
-if (mobileOverlay) {
-  mobileOverlay.style.display = 'none';
-}
-
 const rootEl = document.getElementById('root');
 if (rootEl) {
   ReactDOM.createRoot(rootEl).render(
