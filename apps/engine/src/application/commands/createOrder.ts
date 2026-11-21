@@ -39,12 +39,12 @@ export async function handleCreateOrder(message: createOrderMessage) {
 				!positiveDecimalCheck(message.price) ||
 				!positiveDecimalCheck(message.qty) ||
 				!positiveDecimalCheck(message.leverage) ||
-				new Money(message.leverage).lt(1) // check leverage < 1
+				new Money(message.leverage).lt(1) || // check leverage < 1
+				(message.time_in_force !== 'gtc' &&
+					message.time_in_force !== 'ioc' &&
+					message.time_in_force !== 'fok')
 			) {
-				await rejectOrder(
-					'Use a limit order with positive decimal strings and leverage of at least 1',
-					loopbackId,
-				);
+				await rejectOrder('Enter valid details', loopbackId);
 				return;
 			}
 
@@ -82,6 +82,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 				orderbook,
 				message.side,
 				new Money(message.price).toFixed(),
+				message.time_in_force,
 				incoming,
 			);
 
@@ -106,12 +107,10 @@ export async function handleCreateOrder(message: createOrderMessage) {
 				(message.side !== 'buy' && message.side !== 'sell') ||
 				!positiveDecimalCheck(message.qty) ||
 				!positiveDecimalCheck(message.leverage) ||
-				new Money(message.leverage).lt(1) // check leverage < 1
+				new Money(message.leverage).lt(1) || // check leverage < 1
+				(message.time_in_force !== 'ioc' && message.time_in_force !== 'fok')
 			) {
-				await rejectOrder(
-					'Use a limit order with positive decimal strings and leverage of at least 1',
-					loopbackId,
-				);
+				await rejectOrder('Enter valid details', loopbackId);
 				return;
 			}
 
@@ -136,6 +135,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 				message.side,
 				incoming,
 				balance,
+				message.time_in_force,
 				message.leverage,
 			);
 

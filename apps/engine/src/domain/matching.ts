@@ -60,6 +60,7 @@ export function matchLimitOrder(
 	orderbook: Orderbook,
 	side: 'buy' | 'sell',
 	limitPrice: string,
+	time_in_force: string,
 	incoming: OpenOrder,
 ) {
 	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
@@ -200,6 +201,7 @@ export async function matchMarketOrder(
 	side: 'buy' | 'sell',
 	incoming: OpenOrder,
 	userBalance: { available: string; locked: string },
+	time_in_force: string,
 	leverage: string,
 ) {
 	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;

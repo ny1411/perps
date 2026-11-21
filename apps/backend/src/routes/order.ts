@@ -23,13 +23,22 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			});
 		}
 
-		const { marketId, orderType, price, side, qty, leverage } = req.body;
+		const { marketId, orderType, time_in_force, price, side, qty, leverage } =
+			req.body;
 		if (
 			!marketId ||
 			typeof marketId !== 'string' ||
 			!orderType ||
 			(orderType !== 'limit' && orderType !== 'market') ||
+			!time_in_force ||
+			(orderType === 'limit' &&
+				time_in_force !== 'gtc' &&
+				time_in_force !== 'ioc' &&
+				time_in_force !== 'fok') ||
 			!side ||
+			(orderType === 'market' &&
+				time_in_force !== 'ioc' &&
+				time_in_force !== 'fok') ||
 			(side !== 'buy' && side !== 'sell') ||
 			!isPositiveDecimalString(qty) ||
 			!isGreaterThanZero(qty) ||
@@ -59,6 +68,7 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			orderId,
 			marketId,
 			side,
+			time_in_force,
 			qty,
 			leverage,
 		};
