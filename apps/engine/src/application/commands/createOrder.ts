@@ -13,6 +13,7 @@ type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
 
 export async function handleCreateOrder(message: createOrderMessage) {
 	console.log('Engine is creating order');
+	const { loopbackId } = message;
 
 	const positiveDecimalCheck = (value: unknown): value is string =>
 		typeof value === 'string' &&
@@ -25,7 +26,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 	);
 
 	if (!orderbook) {
-		await rejectOrder('Market not found in engine', message.loopbackId);
+		await rejectOrder('Market not found in engine', loopbackId);
 		return;
 	}
 
@@ -42,7 +43,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 			) {
 				await rejectOrder(
 					'Use a limit order with positive decimal strings and leverage of at least 1',
-					message.loopbackId,
+					loopbackId,
 				);
 				return;
 			}
@@ -54,7 +55,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 
 			const balance = balances.get(message.userId);
 			if (!balance || new Money(balance.available).lt(initialMargin)) {
-				await rejectOrder('Insufficient available balance', message.loopbackId);
+				await rejectOrder('Insufficient available balance', loopbackId);
 				return;
 			}
 
@@ -87,7 +88,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 			console.log('Order status:', result.status);
 
 			await publisher.xAdd('to-backend', '*', {
-				loopbackId: message.loopbackId,
+				loopbackId: loopbackId,
 				status: 'accepted',
 				orderId: message.orderId,
 				initialMargin: initialMargin.toFixed(),
@@ -109,14 +110,14 @@ export async function handleCreateOrder(message: createOrderMessage) {
 			) {
 				await rejectOrder(
 					'Use a limit order with positive decimal strings and leverage of at least 1',
-					message.loopbackId,
+					loopbackId,
 				);
 				return;
 			}
 
 			const balance = balances.get(message.userId);
 			if (!balance || new Money(balance.available).lte(0)) {
-				await rejectOrder('User balance not available', message.loopbackId);
+				await rejectOrder('User balance not available', loopbackId);
 				return;
 			}
 
@@ -139,7 +140,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 			);
 
 			if ('error' in result) {
-				await rejectOrder(result.error, message.loopbackId);
+				await rejectOrder(result.error, loopbackId);
 				return;
 			}
 
@@ -152,13 +153,13 @@ export async function handleCreateOrder(message: createOrderMessage) {
 			) {
 				await rejectOrder(
 					'Engine failed to produce a valid market-order result',
-					message.loopbackId,
+					loopbackId,
 				);
 				return;
 			}
 
 			await publisher.xAdd('to-backend', '*', {
-				loopbackId: message.loopbackId,
+				loopbackId: loopbackId,
 				status: 'accepted',
 				orderId: message.orderId,
 				initialMargin: result.initialMargin,
@@ -168,7 +169,7 @@ export async function handleCreateOrder(message: createOrderMessage) {
 		}
 
 		default: {
-			await rejectOrder('Unsupported order type', message.loopbackId);
+			await rejectOrder('Unsupported order type', loopbackId);
 			break;
 		}
 	}

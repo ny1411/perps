@@ -1,20 +1,31 @@
+type LimitOrder = {
+	type: 'limit';
+	price: string;
+	time_in_force?: 'gtc' | 'ioc' | 'fok';
+};
+
+type MarketOrder = {
+	type: 'market';
+	time_in_force?: 'ioc' | 'fok';
+};
+
+type CreateOrder = {
+	messageType: 'create_order';
+	qty: string;
+	side: 'buy' | 'sell';
+	marketId: string;
+	leverage?: string;
+	orderId: string;
+	userId: string;
+} & (LimitOrder | MarketOrder);
+
 export type ToEngine =
 	| {
 			messageType: 'onramp';
 			userId: string;
 			amount: string;
 	  }
-	| {
-			messageType: 'create_order';
-			price?: string;
-			qty: string;
-			side: 'buy' | 'sell';
-			marketId: string;
-			type: 'limit' | 'market';
-			leverage?: string;
-			orderId: string;
-			userId: string;
-	  }
+	| CreateOrder
 	| {
 			messageType: 'cancel_order';
 			marketId: string;
@@ -35,18 +46,7 @@ export type ToEngine =
 			updatedAt: string;
 	  };
 
-type CreateOrder = {
-	messageType: 'create_order';
-	userId: string;
-	orderId: string;
-	marketId: string;
-	side: 'buy' | 'sell';
-	qty: string;
-	leverage?: string;
-};
-
-export type CreateOrderCommand = CreateOrder &
-	({ type: 'limit'; price: string } | { type: 'market'; price?: never });
+export type CreateOrderCommand = CreateOrder;
 
 type MatchFill = {
 	marketId: string;
