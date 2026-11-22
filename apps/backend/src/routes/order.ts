@@ -6,9 +6,12 @@ import { getPrismaErrorDetails } from 'db/handleErrors';
 import { authMiddleware } from '../middleware/authMiddleware';
 import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEngineQueue';
 import {
+	differenceOf,
 	isAtLeastOne,
 	isGreaterThanZero,
+	isLessThan,
 	isPositiveDecimalString,
+	isZero,
 } from '../utils/money';
 
 export const ordersRoute = Router();
@@ -23,14 +26,14 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			});
 		}
 
-		const { marketId, orderType, time_in_force, price, side, qty, leverage } =
-			req.body;
+		const { marketId, orderType, price, side, qty, leverage } = req.body;
+		const time_in_force =
+			req.body.time_in_force ?? (orderType === 'limit' ? 'gtc' : 'ioc');
 		if (
 			!marketId ||
 			typeof marketId !== 'string' ||
 			!orderType ||
 			(orderType !== 'limit' && orderType !== 'market') ||
-			!time_in_force ||
 			(orderType === 'limit' &&
 				time_in_force !== 'gtc' &&
 				time_in_force !== 'ioc' &&
@@ -98,10 +101,35 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			});
 		}
 
+		const remainingQty = differenceOf(
+			qty,
+			queueLoopbackResponse.result.filledQty,
+		);
+		if (
+			isLessThan(queueLoopbackResponse.result.filledQty, qty) &&
+			!isZero(queueLoopbackResponse.result.filledQty)
+		) {
+			return res.status(200).json({
+				status: 'success',
+				message: 'Order accepted, but not filled completely',
+				orderId: orderId,
+				initialMargin: queueLoopbackResponse.initialMargin,
+				remainingQty: remainingQty,
+			});
+		}
+
+		if (isZero(queueLoopbackResponse.result.filledQty)) {
+			return res.status(200).json({
+				status: 'success',
+				message: 'Order did not complete',
+				orderId: orderId,
+				initialMargin: queueLoopbackResponse.initialMargin,
+			});
+		}
 		return res.status(200).json({
 			status: 'success',
-			message: 'Order accepted and margin reserved',
-			orderId,
+			message: 'Order filled completely',
+			orderId: orderId,
 			initialMargin: queueLoopbackResponse.initialMargin,
 		});
 	} catch (e) {
