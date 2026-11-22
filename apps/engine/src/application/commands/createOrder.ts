@@ -2,7 +2,7 @@ import type { ToEngine } from 'commons';
 
 import { Money } from '../../utils/money';
 import { rejectOrder } from '../../utils/rejectOrder';
-import type { OpenOrder } from '../../domain/order.types';
+import type { MatchFill, OpenOrder } from '../../domain/order.types';
 import { balances, orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
 import { matchLimitOrder, matchMarketOrder } from '../../domain/matching';
@@ -78,13 +78,34 @@ export async function handleCreateOrder(message: createOrderMessage) {
 
 			console.log('Started orders matchmaking');
 
-			const result = matchLimitOrder(
+			const result: {
+				error?: string;
+				orderId: string;
+				status: string;
+				filledQty: string;
+				remainingQty: string;
+				fills?: MatchFill[];
+			} = await matchLimitOrder(
 				orderbook,
 				message.side,
 				new Money(message.price).toFixed(),
-				message.time_in_force,
 				incoming,
+				message.time_in_force,
 			);
+
+			const remainingQty = new Money(message.qty).minus(result.filledQty);
+			if (message.time_in_force === 'ioc' && remainingQty.gt(0)) {
+				const remainingMargin = remainingQty
+					.times(message.price)
+					.div(message.leverage);
+
+				balance.locked = new Money(balance.locked)
+					.minus(remainingMargin)
+					.toFixed();
+				balance.available = new Money(balance.available)
+					.plus(remainingMargin)
+					.toFixed();
+			}
 
 			console.log('Order status:', result.status);
 
@@ -130,17 +151,25 @@ export async function handleCreateOrder(message: createOrderMessage) {
 
 			console.log('Started orders matchmaking');
 
-			const result: any = await matchMarketOrder(
+			const result: {
+				error?: string;
+				orderId: string;
+				status: string;
+				filledQty: string;
+				remainingQty: string;
+				fills?: MatchFill[];
+				initialMargin?: string;
+			} = await matchMarketOrder(
 				orderbook,
 				message.side,
 				incoming,
 				balance,
-				message.time_in_force,
 				message.leverage,
+				message.time_in_force,
 			);
 
 			if ('error' in result) {
-				await rejectOrder(result.error, loopbackId);
+				await rejectOrder(result.error!, loopbackId);
 				return;
 			}
 
