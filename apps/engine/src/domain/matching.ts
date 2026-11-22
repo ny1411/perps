@@ -16,6 +16,86 @@ export function getSortedPrices(
 	});
 }
 
+export function getLimitExecutableQty(
+	orderbook: Orderbook,
+	side: 'buy' | 'sell',
+	limitPrice: string,
+) {
+	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
+	let executableQty = new Money(0);
+
+	for (const price of getSortedPrices(oppositeLevels, side)) {
+		const candidatePrice = new Money(price);
+		const crosses =
+			side === 'buy'
+				? candidatePrice.lte(limitPrice)
+				: candidatePrice.gte(limitPrice);
+
+		if (!crosses) break;
+
+		for (const order of oppositeLevels.get(price)!.openOrders) {
+			const orderRemaining = new Money(order.qty).minus(order.filledQty);
+			if (orderRemaining.gt(0))
+				executableQty = executableQty.plus(orderRemaining);
+		}
+	}
+
+	return executableQty;
+}
+
+export function getMarketExecutableQty(
+	orderbook: Orderbook,
+	side: 'buy' | 'sell',
+	availableBalance: string,
+	leverage: string,
+) {
+	const asks = getSortedPrices(orderbook.asks, 'buy');
+	const bids = getSortedPrices(orderbook.bids, 'sell');
+
+	if (asks.length === 0 || bids.length === 0) return new Money(0);
+
+	// (best bid + best ask)/ 2
+	const markPrice = new Money(bids[0]!).plus(asks[0]!).div(2);
+	const slippage = new Money('0.025');
+	const priceBound =
+		side === 'buy'
+			? markPrice.times(new Money(1).plus(slippage))
+			: markPrice.times(new Money(1).minus(slippage));
+
+	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
+	const prices = getSortedPrices(oppositeLevels, side);
+
+	let availableMargin = new Money(availableBalance);
+	let executableQty = new Money(0);
+
+	for (const price of prices) {
+		const candidatePrice = new Money(price);
+		const crosses =
+			side === 'buy'
+				? candidatePrice.lte(priceBound)
+				: candidatePrice.gte(priceBound);
+		if (!crosses) break;
+
+		for (const order of oppositeLevels.get(price)!.openOrders) {
+			const orderRemaining = new Money(order.qty).minus(order.filledQty);
+			if (!orderRemaining.gt(0)) continue;
+
+			// user can buy number of qty = margin * leverage / price
+			const affordableQty = availableMargin.times(leverage).div(price);
+			const fillQty = Money.min(orderRemaining, affordableQty);
+			if (!fillQty.gt(0)) return executableQty;
+
+			executableQty = executableQty.plus(fillQty);
+			availableMargin = availableMargin.minus(
+				new Money(price).times(fillQty).div(leverage),
+			);
+
+			if (!availableMargin.gt(0)) return executableQty;
+		}
+	}
+	return executableQty;
+}
+
 export function limitMatchMaker(
 	orderbook: Orderbook,
 	side: 'buy' | 'sell',
@@ -56,13 +136,26 @@ export function limitMatchMaker(
 	return best;
 }
 
-export function matchLimitOrder(
+export async function matchLimitOrder(
 	orderbook: Orderbook,
 	side: 'buy' | 'sell',
 	limitPrice: string,
-	time_in_force: string,
 	incoming: OpenOrder,
+	timeInForce: 'gtc' | 'ioc' | 'fok',
 ) {
+	if (
+		timeInForce === 'fok' &&
+		getLimitExecutableQty(orderbook, side, limitPrice).lt(incoming.qty)
+	) {
+		return {
+			error: 'FOK order was unable to execute',
+			orderId: incoming.originalOrderId,
+			status: 'Closed',
+			filledQty: '0',
+			remainingQty: incoming.qty,
+		};
+	}
+
 	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
 	const ownLevels = side === 'buy' ? orderbook.bids : orderbook.asks;
 
@@ -111,8 +204,8 @@ export function matchLimitOrder(
 
 	const remainingQty = new Money(incoming.qty).minus(incoming.filledQty);
 
-	// unfilled remainder becomes resting liquidity
-	if (remainingQty.gt(0)) {
+	// gtc - unfilled remainder becomes resting liquidity
+	if (remainingQty.gt(0) && timeInForce === 'gtc') {
 		const price = new Money(limitPrice).toFixed();
 
 		const level = ownLevels.get(price) ?? {
@@ -130,10 +223,10 @@ export function matchLimitOrder(
 	}
 
 	const status = remainingQty.isZero()
-		? 'Filled'
-		: new Money(incoming.filledQty).gt(0)
-			? 'PartiallyFilled'
-			: 'Open';
+		? 'Closed'
+		: remainingQty.equals(incoming.qty)
+			? 'Filled'
+			: 'PartiallyFilled';
 
 	return {
 		orderId: incoming.originalOrderId,
@@ -166,13 +259,13 @@ export function marketMatchMaker(
 		// price eligibility with 2.5% slippage
 		const bestAskPrice = new Money(getSortedPrices(orderbook.asks, 'buy')[0]!);
 		const bestBidPrice = new Money(getSortedPrices(orderbook.bids, 'sell')[0]!);
-		const referencePrice = bestBidPrice.plus(bestAskPrice).div(2);
+		const markPrice = bestBidPrice.plus(bestAskPrice).div(2);
 		const slippage = new Money('0.025');
 
 		const priceBound =
 			side === 'buy'
-				? referencePrice.times(new Money(1).plus(slippage))
-				: referencePrice.times(new Money(1).minus(slippage));
+				? markPrice.times(new Money(1).plus(slippage))
+				: markPrice.times(new Money(1).minus(slippage));
 
 		const candidatePrice = new Money(price);
 		const crosses =
@@ -201,9 +294,24 @@ export async function matchMarketOrder(
 	side: 'buy' | 'sell',
 	incoming: OpenOrder,
 	userBalance: { available: string; locked: string },
-	time_in_force: string,
 	leverage: string,
+	timeInForce: 'ioc' | 'fok',
 ) {
+	if (
+		timeInForce === 'fok' &&
+		getMarketExecutableQty(orderbook, side, userBalance.available, leverage).lt(
+			incoming.qty,
+		)
+	) {
+		return {
+			error: 'FOK order was unable to execute',
+			orderId: incoming.originalOrderId,
+			status: 'Closed',
+			filledQty: incoming.filledQty,
+			remainingQty: incoming.qty,
+		};
+	}
+
 	const oppositeLevels = side === 'buy' ? orderbook.asks : orderbook.bids;
 	const ownLevels = side === 'buy' ? orderbook.bids : orderbook.asks;
 
@@ -227,24 +335,27 @@ export async function matchMarketOrder(
 		// handle partial fills
 		const incomingRemaining = new Money(incoming.qty).minus(incoming.filledQty);
 		const makerRemaining = new Money(maker.qty).minus(maker.filledQty);
-		const fillQty = Money.min(incomingRemaining, makerRemaining);
+		const availableMargin = new Money(userBalance.available);
+
+		// calculate affordable (required margin = price * qty / leverage)
+		const affordableQty = availableMargin.times(leverage).div(price);
+		const fillQty = Money.min(
+			incomingRemaining,
+			Money.min(makerRemaining, affordableQty),
+		);
+
+		if (!fillQty.gt(0)) break;
 
 		// calculate initial margin = price * qty / leverage (using decimal.js)
 		const fillMargin = new Money(price).times(fillQty).div(leverage);
 		initialMargin = initialMargin.plus(fillMargin);
 
-		const balance = userBalance;
-		if (!balance || new Money(balance.available).lt(fillMargin)) {
-			return {
-				error: 'Insufficient available balance',
-			};
-		}
 		// Reserve once, before matching. Makers already reserved their margin.
-		balance.available = new Money(balance.available)
-			.minus(fillMargin)
-			.toFixed();
+		userBalance.available = availableMargin.minus(fillMargin).toFixed();
 
-		balance.locked = new Money(balance.locked).plus(fillMargin).toFixed();
+		userBalance.locked = new Money(userBalance.locked)
+			.plus(fillMargin)
+			.toFixed();
 
 		incoming.filledQty = new Money(incoming.filledQty).plus(fillQty).toFixed();
 		maker.filledQty = new Money(maker.filledQty).plus(fillQty).toFixed();
@@ -276,29 +387,11 @@ export async function matchMarketOrder(
 
 	const remainingQty = new Money(incoming.qty).minus(incoming.filledQty);
 
-	// unfilled remainder becomes resting liquidity
-	if (remainingQty.gt(0)) {
-		const price = new Money(userBalance.available).toFixed();
-
-		const level = ownLevels.get(price) ?? {
-			availableQty: '0',
-			openOrders: [],
-		};
-
-		level.availableQty = new Money(level.availableQty)
-			.plus(remainingQty)
-			.toFixed();
-
-		// preserve original qty and cumulative filledQty.
-		level.openOrders.push(incoming);
-		ownLevels.set(price, level);
-	}
-
 	const status = remainingQty.isZero()
-		? 'Filled'
-		: new Money(incoming.filledQty).gt(0)
-			? 'PartiallyFilled'
-			: 'Open';
+		? 'Closed'
+		: remainingQty.equals(incoming.qty)
+			? 'Filled'
+			: 'PartiallyFilled';
 
 	return {
 		orderId: incoming.originalOrderId,
