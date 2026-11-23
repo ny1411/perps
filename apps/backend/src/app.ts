@@ -19,6 +19,7 @@ import { ordersRoute } from './routes/order';
 import { adminRoute } from './routes/admin';
 import { positionsRouter } from './routes/positions';
 import { requireJsonObjectBody } from './middleware/requireJsonObjectBody';
+import { runForUser } from './utils/userQueue';
 
 /* 
 later implementation
@@ -87,6 +88,7 @@ export function createApp() {
 	});
 
 	app.post('/onramp', authMiddleware, async (req, res) => {
+		console.log('inside onramp endpoint');
 		try {
 			const userId: string = req.userId!;
 			if (!userId) {
@@ -103,73 +105,89 @@ export function createApp() {
 					message: 'Enter a valid positive number for amount',
 				});
 			}
+			console.log('checking user');
 
-			const userData = await prisma.user.findFirst({ where: { id: userId } });
-			if (!userData) {
-				return res.status(401).json({
-					status: 'error',
-					message: 'User not found',
-				});
-			}
-
-			const prevBalance = userData.balance;
-			const newBalance = addDecimalStrings(prevBalance, amount);
-
-			try {
-				const response = await sendToEngineQueue({
-					messageType: 'onramp',
-					userId: userId,
-					amount: newBalance,
-				});
-
-				if (response.status === 'rejected') {
-					return res.status(422).json({
+			const result = await runForUser(userId, async () => {
+				const userData = await prisma.user.findFirst({ where: { id: userId } });
+				if (!userData) {
+					return {
 						status: 'error',
-						message: response.message ?? 'Engine rejected the deposit',
-					});
+						code: 401,
+						message: 'User not found',
+					};
 				}
 
-				if (response.status !== 'accepted') {
-					return res.status(502).json({
-						status: 'error',
-						message: 'Invalid engine response',
+				const prevBalance = userData.balance;
+				const newBalance = addDecimalStrings(prevBalance, amount);
+
+				try {
+					console.log('sending userId to engine via loopback');
+					const response = await sendToEngineQueue({
+						messageType: 'onramp',
+						userId: userId,
+						amount: newBalance,
 					});
-				}
-				if (response.status === 'accepted') {
-					try {
-						await prisma.user.update({
-							where: { id: userId },
-							data: { balance: newBalance },
-						});
-					} catch (e) {
-						const { code, message } = getPrismaErrorDetails(e);
-						return res.status(code!).json({
+
+					if (response.status === 'rejected') {
+						return {
 							status: 'error',
-							message: message,
-						});
+							code: 422,
+							message: response.message ?? 'Engine rejected the deposit',
+						};
 					}
-				}
-			} catch (e) {
-				if (e instanceof Prisma.PrismaClientKnownRequestError) {
-					const { code, message } = getPrismaErrorDetails(e);
-					return res.status(code!).json({
+
+					if (response.status !== 'accepted') {
+						return {
+							status: 'error',
+							code: 502,
+							message: 'Invalid engine response',
+						};
+					}
+					if (response.status === 'accepted') {
+						try {
+							await prisma.user.update({
+								where: { id: userId },
+								data: { balance: newBalance },
+							});
+						} catch (e) {
+							const { code, message } = getPrismaErrorDetails(e);
+							return {
+								status: 'error',
+								code: code,
+								message: message,
+							};
+						}
+					}
+				} catch (e) {
+					if (e instanceof Prisma.PrismaClientKnownRequestError) {
+						const { code, message } = getPrismaErrorDetails(e);
+						return {
+							status: 'error',
+							code: code,
+							message: message,
+						};
+					}
+
+					const message =
+						e instanceof Error ? e.message : 'Engine did not respond';
+
+					return {
 						status: 'error',
+						code: 400,
 						message: message,
-					});
+					};
 				}
 
-				const message =
-					e instanceof Error ? e.message : 'Engine did not respond';
+				return {
+					status: 'success',
+					code: 200,
+					message: 'Balance deposited successfully',
+				};
+			});
 
-				return res.status(400).json({
-					status: 'error',
-					message: message,
-				});
-			}
-
-			return res.status(200).json({
-				status: 'success',
-				message: 'Balance deposited successfully',
+			return res.status(result.code ?? 400).json({
+				status: result.status,
+				message: result.message,
 			});
 		} catch (e) {
 			console.error('Onramp failed:', e);
