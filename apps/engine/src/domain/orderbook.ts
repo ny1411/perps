@@ -1,10 +1,4 @@
-import type { Orderbook } from './order.types';
+import type { Balance, Orderbook } from './order.types';
 
 export const orderbooks: Orderbook[] = [];
-export const balances: Map<
-	string,
-	{
-		available: string;
-		locked: string;
-	}
-> = new Map();
+export const balances: Balance = new Map();

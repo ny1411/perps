@@ -23,6 +23,8 @@ export interface Orderbook {
 	symbol: string;
 }
 
+export type Balance = Map<string, { available: string; locked: string }>;
+
 export type MatchFill = {
 	marketId: string;
 	makerId: string;
