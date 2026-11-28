@@ -2,7 +2,10 @@ import { join } from 'path';
 import { writeFile, readFile, readdir, mkdir } from 'fs/promises';
 import type { Ask, Bid, Orderbook } from '../../domain/order.types';
 import { balances, orderbooks } from '../../domain/orderbook';
-import { lastProcessedId, setLastProcessedId } from '../redis/engineQueue';
+import {
+	getLastProcessedId,
+	setLastProcessedId,
+} from '../redis/engineQueue/constants';
 
 type SerializedOrderbook = Omit<Orderbook, 'bids' | 'asks'> & {
 	bids: [string, Bid][];
@@ -55,6 +58,7 @@ async function getSnapshotJSONFileName() {
 
 export async function saveToSnapshots() {
 	try {
+		const lastProcessedId = getLastProcessedId();
 		const snapshotVersion = process.env.SNAPSHOT_VERSION;
 		if (!snapshotVersion || !lastProcessedId) {
 			throw new Error('EngineSnapshot details not available');

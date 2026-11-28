@@ -1,4 +1,5 @@
 import { createClient } from 'redis';
+import { engineDetails } from './engineQueue/constants';
 
 export const client = await createClient()
 	.on('error', (e) => console.log('Redis client error: ', e))
@@ -18,5 +19,7 @@ async function ensureGroup(stream: string, group: string) {
 	}
 }
 
-await ensureGroup('engine', 'engine');
+const { ENGINE_STREAM_KEY, ENGINE_CONSUMER_GROUP } = engineDetails;
+
+await ensureGroup(ENGINE_STREAM_KEY, ENGINE_CONSUMER_GROUP);
 await ensureGroup('client-ws', 'client-ws');

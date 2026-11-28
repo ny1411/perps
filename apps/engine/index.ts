@@ -1,8 +1,8 @@
 import {
 	sendBalanceDataToClientWebSocket,
 	sendMarketDataToClientWebSocket,
-	startEngineQueue,
-} from './src/infrastructure/redis/engineQueue';
+} from './src/infrastructure/redis/clientWebSocketsPublisher';
+import { readFromEngineQueue } from './src/infrastructure/redis/engineQueue/readFromEngineQueue';
 import {
 	restoreFromSnapshot,
 	saveToSnapshots,
@@ -19,7 +19,7 @@ setInterval(
 );
 
 await Promise.all([
-	startEngineQueue(),
+	readFromEngineQueue(),
 	sendMarketDataToClientWebSocket(),
 	sendBalanceDataToClientWebSocket(),
 ]);
