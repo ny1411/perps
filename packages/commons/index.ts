@@ -24,6 +24,7 @@ export type ToEngine =
 			messageType: 'onramp';
 			userId: string;
 			amount: string;
+			depositAmount?: string;
 	  }
 	| CreateOrder
 	| {
@@ -44,23 +45,50 @@ export type ToEngine =
 			marketId: string;
 			markPrice: string;
 			updatedAt: string;
+	  }
+	| {
+			messageType: 'get_positions';
+			userId: string;
+			marketId?: string;
 	  };
 
 export type CreateOrderCommand = CreateOrder;
 
-type MatchFill = {
+export type EnginePosition = {
+	userId: string;
 	marketId: string;
+	symbol: string;
+	side: 'long' | 'short';
+	qty: string;
+	entryPrice: string;
+	margin: string;
+	leverage: string;
+	realizedPnl: string;
+	markPrice: string | null;
+	unrealizedPnl: string;
+};
+
+export type MatchFill = {
+	id: string;
+	marketId: string;
+	symbol: string;
 	makerId: string;
 	takerId: string;
+	takerSide: 'buy' | 'sell';
+	makerFee: string;
+	takerFee: string;
+	makerRealizedPnl: string;
+	takerRealizedPnl: string;
 	makerOrderId: string;
 	takerOrderId: string;
 	price: string;
 	qty: string;
+	timestamp: number;
 };
 
 export type Result = {
 	orderId: string;
-	status: 'Open' | 'PartiallyFilled' | 'Filled';
+	status: 'Open' | 'PartiallyFilled' | 'Filled' | 'Closed';
 	filledQty: string;
 	remainingQty: string;
 	fills: MatchFill[];
@@ -73,4 +101,6 @@ export type EngineReply = {
 	orderId?: string;
 	initialMargin?: string;
 	result?: Result;
+	balanceUpdates?: Record<string, string>;
+	positions?: EnginePosition[];
 };

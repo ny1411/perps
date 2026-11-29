@@ -1,7 +1,18 @@
 import { join } from 'path';
 import { writeFile, readFile, readdir, mkdir } from 'fs/promises';
-import type { Ask, Bid, Orderbook } from '../../domain/order.types';
-import { balances, orderbooks } from '../../domain/orderbook';
+import type {
+	Ask,
+	Bid,
+	MatchFill,
+	Orderbook,
+	Position,
+} from '../../domain/order.types';
+import {
+	balances,
+	fillsByMarket,
+	orderbooks,
+	positions,
+} from '../../domain/orderbook';
 import {
 	getLastProcessedId,
 	setLastProcessedId,
@@ -18,6 +29,8 @@ type EngineSnapshot = {
 	lastProcessedId: string;
 	orderbooks: SerializedOrderbook[];
 	balances: [string, { available: string; locked: string }][];
+	positions: [string, Position][];
+	fillsByMarket: [string, MatchFill[]][];
 };
 
 async function saveSnapshotToJSONFile(data: EngineSnapshot) {
@@ -77,6 +90,14 @@ export async function saveToSnapshots() {
 				userId,
 				{ ...balance },
 			]),
+			positions: [...positions.entries()].map(([key, position]) => [
+				key,
+				{ ...position },
+			]),
+			fillsByMarket: [...fillsByMarket.entries()].map(([marketId, fills]) => [
+				marketId,
+				fills.map((fill) => ({ ...fill })),
+			]),
 		};
 
 		await saveSnapshotToJSONFile(snapshot);
@@ -127,6 +148,19 @@ export async function restoreFromSnapshot() {
 		balances.clear();
 		for (const [userId, balance] of snapshotData.balances) {
 			balances.set(userId, balance);
+		}
+
+		positions.clear();
+		for (const [key, position] of snapshotData.positions ?? []) {
+			positions.set(key, { ...position });
+		}
+
+		fillsByMarket.clear();
+		for (const [marketId, fills] of snapshotData.fillsByMarket ?? []) {
+			fillsByMarket.set(
+				marketId,
+				fills.map((fill) => ({ ...fill })),
+			);
 		}
 
 		setLastProcessedId(snapshotData.lastProcessedId);

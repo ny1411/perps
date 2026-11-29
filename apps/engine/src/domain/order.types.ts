@@ -4,7 +4,10 @@ export type OpenOrder = {
 	qty: string;
 	filledQty: string;
 	initialMargin?: string;
-	leverage?: string;
+	remainingMargin?: string;
+	initialFeeReserve?: string;
+	remainingFeeReserve?: string;
+	leverage: string;
 };
 
 export type Bid = {
@@ -25,12 +28,38 @@ export interface Orderbook {
 
 export type Balance = Map<string, { available: string; locked: string }>;
 
-export type MatchFill = {
+export type Position = {
+	userId: string;
 	marketId: string;
-	makerId: string;
-	takerId: string;
-	makerOrderId: string;
-	takerOrderId: string;
+	symbol: string;
+	side: 'long' | 'short';
+	qty: string;
+	entryPrice: string;
+	margin: string;
+	leverage: string;
+	realizedPnl: string;
+};
+
+export type MatchFill = {
+	id: string;
+	marketId: string;
+	symbol: string;
 	price: string;
 	qty: string;
+	makerId: string;
+	takerId: string;
+	takerSide: 'buy' | 'sell';
+	makerOrderId: string;
+	takerOrderId: string;
+	makerLeverage: string;
+	takerLeverage: string;
+	makerReservedMargin: string;
+	takerReservedMargin: string;
+	makerReservedFee: string;
+	takerReservedFee: string;
+	makerFee: string;
+	takerFee: string;
+	makerRealizedPnl: string;
+	takerRealizedPnl: string;
+	timestamp: number;
 };
