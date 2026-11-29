@@ -8,23 +8,54 @@ type OnrampMessage = Extract<ToEngine, { messageType: 'onramp' }> & {
 	loopbackId: string;
 };
 
-export async function handleOnramp(message: OnrampMessage) {
-	const balance = balances.get(message.userId);
+export async function handleOnramp(
+	message: OnrampMessage,
+	options?: { isReplay?: boolean },
+) {
 
-	if (balance) {
-		// Onramp sends the new total, which includes funds already locked.
-		balance.available = new Money(message.amount)
-			.minus(balance.locked)
-			.toFixed();
+	const existingBalance = balances.get(message.userId);
+	let targetBalance = existingBalance;
+
+	if (existingBalance) {
+		if (message.depositAmount !== undefined) {
+			if (
+				typeof message.depositAmount !== 'string' ||
+				!/^\d+(\.\d+)?$/.test(message.depositAmount) ||
+				!new Money(message.depositAmount).gt(0)
+			) {
+				if (!options?.isReplay) {
+					await publisher.xAdd('to-backend', '*', {
+						loopbackId: message.loopbackId,
+						status: 'rejected',
+						message: 'Invalid deposit amount',
+					});
+				}
+				return;
+			}
+
+			// deposit delta on top of live balance to preserve settled PnL and fees
+			existingBalance.available = new Money(existingBalance.available)
+				.plus(message.depositAmount)
+				.toFixed();
+		}
+		// for newer users, create live engine balance
 	} else {
-		balances.set(message.userId, {
+		targetBalance = {
 			available: message.amount,
 			locked: '0',
-		});
+		};
+		balances.set(message.userId, targetBalance);
 	}
+
+	if (options?.isReplay) return;
+
+	const totalBalance = new Money(targetBalance!.available)
+		.plus(targetBalance!.locked)
+		.toFixed();
 
 	await publisher.xAdd('to-backend', '*', {
 		loopbackId: message.loopbackId,
 		status: 'accepted',
+		balanceUpdates: JSON.stringify({ [message.userId]: totalBalance }),
 	});
 }

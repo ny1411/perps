@@ -126,6 +126,7 @@ export function createApp() {
 						messageType: 'onramp',
 						userId: userId,
 						amount: newBalance,
+						depositAmount: amount,
 					});
 
 					if (response.status === 'rejected') {
@@ -144,10 +145,12 @@ export function createApp() {
 						};
 					}
 					if (response.status === 'accepted') {
+						const syncedBalance =
+							response.balanceUpdates?.[userId] ?? newBalance;
 						try {
 							await prisma.user.update({
 								where: { id: userId },
-								data: { balance: newBalance },
+								data: { balance: syncedBalance },
 							});
 						} catch (e) {
 							const { code, message } = getPrismaErrorDetails(e);
