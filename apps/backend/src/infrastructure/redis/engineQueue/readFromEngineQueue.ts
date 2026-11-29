@@ -1,9 +1,15 @@
-import type { EngineReply, Result } from 'commons';
+import { prisma } from 'db';
+import type { EnginePosition, EngineReply, Result } from 'commons';
 import { BACKEND_CONSUMER_GROUP_ID, subscriber } from './redisClient';
 import { deletePendingReply, getPendingReply } from '../pendingReply';
 
-type EngineWireReply = Omit<EngineReply, 'result'> & {
+type EngineWireReply = Omit<
+	EngineReply,
+	'result' | 'balanceUpdates' | 'positions'
+> & {
 	result?: string;
+	balanceUpdates?: string;
+	positions?: string;
 };
 
 async function readFromEngineQueue() {
@@ -41,11 +47,39 @@ async function readFromEngineQueue() {
 			// add result to engine reply
 			const message = {
 				...rawMessage,
-				result:
-					rawMessage.result === undefined
-						? undefined
-						: (JSON.parse(rawMessage.result) as Result),
+				result: rawMessage.result
+					? (JSON.parse(rawMessage.result) as Result)
+					: undefined,
+				balanceUpdates: rawMessage.balanceUpdates
+					? (JSON.parse(rawMessage.balanceUpdates) as Record<string, string>)
+					: undefined,
+				positions: rawMessage.positions
+					? (JSON.parse(rawMessage.positions) as EnginePosition[])
+					: undefined,
 			};
+
+			const balanceEntries =
+				message.status === 'accepted' && message.balanceUpdates
+					? Object.entries(message.balanceUpdates)
+					: [];
+
+			if (balanceEntries.length > 0) {
+				try {
+					await Promise.all(
+						balanceEntries.map(([userId, balance]) =>
+							prisma.user.update({
+								where: { id: userId },
+								data: { balance },
+							}),
+						),
+					);
+				} catch (syncError) {
+					console.error('Failed to sync settled user balances to DB', {
+						entryId: entry.id,
+						error: syncError,
+					});
+				}
+			}
 
 			const pending = getPendingReply(message.loopbackId);
 			if (pending) {

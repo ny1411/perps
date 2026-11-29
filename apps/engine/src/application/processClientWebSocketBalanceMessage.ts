@@ -1,14 +1,18 @@
 import { balances } from '../domain/orderbook';
+import { getOpenPositionsByUser } from '../domain/positions';
 import { publisher } from '../infrastructure/redis/client';
 
 export async function processClientWebSocketBalanceMessage() {
 	try {
+		const positionsByUser = getOpenPositionsByUser();
+
 		// for...of waits for await to complete
 		for (const [userId, balance] of balances) {
 			const snapshot = {
 				userId: userId,
 				availableBalance: balance.available,
 				lockedBalance: balance.locked,
+				positions: positionsByUser.get(userId) ?? [],
 			};
 
 			await publisher.xAdd('client-ws', '*', {
