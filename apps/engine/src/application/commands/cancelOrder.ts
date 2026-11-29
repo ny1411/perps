@@ -10,7 +10,10 @@ type cancelOrderMessage = Extract<ToEngine, { messageType: 'cancel_order' }> & {
 	loopbackId: string;
 };
 
-export async function handleCancelOrder(message: cancelOrderMessage) {
+export async function handleCancelOrder(
+	message: cancelOrderMessage,
+	options?: { isReplay?: boolean },
+) {
 	const marketId = message.marketId;
 	const orderId = message.orderId;
 	const userId = message.userId;
@@ -18,7 +21,9 @@ export async function handleCancelOrder(message: cancelOrderMessage) {
 	// find the orderbook from a specific market
 	const orderbook = orderbooks.find((book) => book.marketId === marketId);
 	if (!orderbook) {
-		await rejectOrder('Market not found in engine', message.loopbackId);
+		if (!options?.isReplay) {
+			await rejectOrder('Market not found in engine', message.loopbackId);
+		}
 		return;
 	}
 
@@ -39,27 +44,43 @@ export async function handleCancelOrder(message: cancelOrderMessage) {
 					orderId: order.originalOrderId,
 				});
 
-				await rejectOrder(
-					'Account state inconsistent; cancellation requires review',
-					message.loopbackId,
-				);
-				continue;
+				inconsistentBalance = true;
+				if (!options?.isReplay) {
+					await rejectOrder(
+						'Account state inconsistent; cancellation requires review',
+						message.loopbackId,
+					);
+				}
+				return false;
 			}
 
+			const remainingQty = new Money(order.qty).minus(order.filledQty);
+			const releasedMargin =
+				order.remainingMargin !== undefined
+					? new Money(order.remainingMargin)
+					: new Money(order.initialMargin ?? '0')
+							.times(remainingQty)
+							.div(order.qty);
+			const releasedFeeReserve =
+				order.remainingFeeReserve !== undefined
+					? new Money(order.remainingFeeReserve)
+					: new Money(0);
+			const totalReleased = releasedMargin.plus(releasedFeeReserve);
+			order.remainingMargin = '0';
+			order.remainingFeeReserve = '0';
+
 			offer.openOrders.splice(offerIndex, 1);
+			offer.availableQty = new Money(offer.availableQty)
+				.minus(remainingQty)
+				.toFixed();
 			if (offer.openOrders.length === 0) offers.delete(price);
 
-			const remainingQty = new Money(order.qty).minus(order.filledQty);
-			const releasedMargin = new Money(order.initialMargin ?? '0')
-				.times(remainingQty)
-				.div(order.qty);
-
 			balance.locked = new Money(balance.locked)
-				.minus(releasedMargin)
+				.minus(totalReleased)
 				.toFixed();
 
 			balance.available = new Money(balance.available)
-				.plus(releasedMargin)
+				.plus(totalReleased)
 				.toFixed();
 
 			return true;
@@ -67,12 +88,18 @@ export async function handleCancelOrder(message: cancelOrderMessage) {
 		return false;
 	}
 
-	const orderFound = removeOrder(orderbook.bids) || removeOrder(orderbook.asks);
+	let inconsistentBalance = false;
+	const orderFound =
+		(await removeOrder(orderbook.bids)) || (await removeOrder(orderbook.asks));
 
 	if (!orderFound) {
-		await rejectOrder('Order not found', message.loopbackId);
+		if (!options?.isReplay && !inconsistentBalance) {
+			await rejectOrder('Order not found', message.loopbackId);
+		}
 		return;
 	}
+
+	if (options?.isReplay) return;
 
 	await publisher.xAdd('to-backend', '*', {
 		loopbackId: message.loopbackId,

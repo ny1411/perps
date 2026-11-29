@@ -59,9 +59,10 @@ export async function replayFromLastProcessedId() {
 				loopbackId: string;
 			} & ToEngine;
 
-			await processEngineMessage(message);
+			await processEngineMessage(message, { isReplay: true });
 			await client.xAck(ENGINE_STREAM_KEY, ENGINE_CONSUMER_GROUP, entry.id);
 			setLastProcessedId(entry.id);
+			lastProcessedId = entry.id;
 		}
 	}
 

@@ -7,7 +7,10 @@ type createOrderMessage = Extract<
 	{ messageType: 'create_market' }
 > & { loopbackId: string };
 
-export async function handleCreateMarket(message: createOrderMessage) {
+export async function handleCreateMarket(
+	message: createOrderMessage,
+	options?: { isReplay?: boolean },
+) {
 	console.log('Creating new market');
 	const existing = orderbooks.find(
 		(book) => book.marketId === message.marketId,
@@ -24,6 +27,8 @@ export async function handleCreateMarket(message: createOrderMessage) {
 		});
 	}
 	console.log('Created new market');
+
+	if (options?.isReplay) return;
 
 	await publisher.xAdd('to-backend', '*', {
 		status: 'accepted',
