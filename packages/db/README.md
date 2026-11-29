@@ -1,15 +1,23 @@
-# db
+# Database (`packages/db`)
 
-To install dependencies:
+PostgreSQL access layer using Prisma 7 (`@prisma/adapter-pg` + `pg`).
+
+## Env & Exports
+
+- **Env:** `DATABASE_URL` (`index.ts`, `prisma.config.ts`).
+- **Exports (`package.json`):**
+  - `.` (`index.ts`): `prisma` (`PrismaClient` with `PrismaPg` adapter) and `Prisma` types.
+  - `./handleErrors` (`handleErrors.ts`): `getPrismaErrorDetails(error)` mapping Prisma error codes (`P1000`–`P2025`, initialization/unknown errors) to HTTP status codes and messages.
+
+## Active Schema Models (`prisma/schema.prisma`)
+
+- **`User`**: `id` (UUID), `username`, `email` (unique), `password`, `balance` (decimal string, default `"0"`), `createdAt`, `updatedAt`.
+- **`Market`**: `id` (UUID), `slug` (unique), `symbol`, `imageUrl`, `wssURL`, `httpsURL`, `createdAt`, `updatedAt`.
+
+## Commands
 
 ```bash
 bun install
+bunx prisma generate
+bunx prisma migrate deploy
 ```
-
-To run:
-
-```bash
-bun run 
-```
-
-This project was created using `bun init` in bun v1.3.0. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.

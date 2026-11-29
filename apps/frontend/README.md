@@ -1,0 +1,30 @@
+# Frontend (`apps/frontend`)
+
+React 19 + Vite 6 + Tailwind CSS trading terminal, dashboard, collateral deposit, and market-admin UI (`:5173`).
+
+## Stack
+
+- React 19, TypeScript, Vite 6 (`vite.config.ts`), Tailwind CSS v3, `react-router-dom` v7, `framer-motion`, `lucide-react`.
+
+## Run
+
+```bash
+bun install
+bun run dev          # vite on port 5173
+bun run build        # tsc -b && vite build
+bun run check-types  # tsc --noEmit
+```
+
+Vite proxies `/auth`, `/orders`, `/onramp`, `/admin`, and `/positions` to `http://localhost:3000`.
+
+## Routes (`src/App.tsx`)
+
+- `/`: `LandingPage` + `AuthModal` (signup/signin against `/auth/signup`, `/auth/signin`, stores JWT in `localStorage` `perps_token` and passes it in header `token`).
+- Protected (`ProtectedRoute`): `/dashboard`, `/markets` (`BackpackDashboard`), `/admin` (`AdminPage` — create, retry, launch markets), `/profile` (`ProfilePage` — `/onramp`), `/trade`, `/:marketSlug` (`TradingTerminal`).
+
+## Remaining Implementation & Current Mismatches
+
+- **`/dashboard` proxy & payload:** `vite.config.ts` does not proxy `/dashboard`, and backend `GET /dashboard` only returns `{ markets }`, whereas `apiGetDashboard`, `BackpackDashboard`, and `TradingTerminal` also expect `balance`, `availableMargin`, and `unrealizedPnl`.
+- **WebSocket gaps (`src/services/websocket.ts`):** `MarketDataClient` connects to `ws://localhost:8080` and subscribes to `depth.<symbol>` and `trade.<symbol>`, but only parses `orderbook_snapshot`—it does not send `AUTH`, subscribe to `balance`, or consume live `trade` frames. When disconnected, it runs a client-side simulated book/trade feed.
+- **Simulated / local UI state:** `TradingTerminal` and `OrderForm` fall back to hardcoded `DEFAULT_MARKETS` (including mock TradFi entries in `MarketsTable`), optimistically populate `positions`/`openOrders` locally on order submission, and ignore TP/SL inputs (`OrderForm`).
+- **UI placeholders & unused files:** `PositionsTable` disables position closing (`Close unavailable`) and shows a placeholder for `Trade History`; `BackpackDashboard` `lend`/`bp` tabs are placeholders; `apps/frontend/main.js` and `apps/frontend/static/` are legacy unused static assets alongside the Vite app (`index.html`, `styles.css`, `src/`).
