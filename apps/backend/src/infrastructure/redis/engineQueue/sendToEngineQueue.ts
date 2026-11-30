@@ -1,4 +1,4 @@
-import type { EngineReply, ToEngine } from 'commons';
+import { serializeEngineMessage, type EngineReply, type ToEngine } from 'commons';
 import { client } from './redisClient';
 import {
 	deletePendingReply,
@@ -8,6 +8,7 @@ import {
 
 export function sendToEngineQueue(message: ToEngine) {
 	return new Promise<EngineReply>((resolve, reject) => {
+		console.log('inside loopback');
 		// save id to map
 		const loopbackId = Math.random().toString();
 		setPendingReply(loopbackId, { resolve, reject });
@@ -15,7 +16,7 @@ export function sendToEngineQueue(message: ToEngine) {
 		// send data to engine via queue
 		let streamEntryId: string | undefined;
 		client
-			.xAdd('engine', '*', { loopbackId, ...message })
+			.xAdd('engine', '*', serializeEngineMessage({ loopbackId, ...message }))
 			.then((id) => {
 				streamEntryId = id;
 			})
@@ -27,6 +28,7 @@ export function sendToEngineQueue(message: ToEngine) {
 						: new Error('Failed to send message to engine'),
 				);
 			});
+		console.log('sent data via loopback');
 
 		// remove id if engine reply did not arrive after 10s
 		setTimeout(() => {

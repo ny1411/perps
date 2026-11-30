@@ -1,3 +1,17 @@
+import type { MarketFeedConfig } from './exchangeRegistry';
+
+export {
+	EXCHANGE_REGISTRY,
+	SUPPORTED_EXCHANGES,
+	extractSpotSymbolFromFeed,
+	isSupportedExchange,
+	validateMarketFeeds,
+	validateSingleFeed,
+	type ExchangeId,
+	type ExchangeSpec,
+	type MarketFeedConfig,
+} from './exchangeRegistry';
+
 type LimitOrder = {
 	type: 'limit';
 	price: string;
@@ -36,15 +50,17 @@ export type ToEngine =
 	| {
 			messageType: 'create_market';
 			marketId: string;
-			wssURL: string;
-			httpsURL: string;
 			symbol: string;
+			feeds: MarketFeedConfig[];
 	  }
 	| {
 			messageType: 'market_update';
 			marketId: string;
-			markPrice: string;
+			indexPrice: string;
 			updatedAt: string;
+			isOracleHealthy?: boolean;
+			activeFeedCount?: number;
+			fundingRate?: string;
 	  }
 	| {
 			messageType: 'get_positions';
@@ -104,3 +120,59 @@ export type EngineReply = {
 	balanceUpdates?: Record<string, string>;
 	positions?: EnginePosition[];
 };
+
+// serialize & deserialize a ToEngine stream command into safe Redis flat string
+export function serializeEngineMessage(
+	message: ToEngine & { loopbackId: string },
+): Record<string, string> {
+	const serialized: Record<string, string> = {};
+	for (const [key, value] of Object.entries(message)) {
+		if (value === undefined) continue;
+		serialized[key] =
+			typeof value === 'string'
+				? value
+				: typeof value === 'object'
+					? JSON.stringify(value)
+					: String(value);
+	}
+	return serialized;
+}
+
+export function deserializeEngineMessage(
+	raw: Record<string, string>,
+): ToEngine & { loopbackId: string } {
+	if (raw.messageType === 'create_market') {
+		let feeds: MarketFeedConfig[] = [];
+		if (typeof raw.feeds === 'string' && raw.feeds.trim()) {
+			feeds = JSON.parse(raw.feeds) as MarketFeedConfig[];
+		}
+		return {
+			loopbackId: raw.loopbackId ?? '',
+			messageType: 'create_market',
+			marketId: raw.marketId ?? '',
+			symbol: raw.symbol ?? '',
+			feeds,
+		};
+	}
+
+	if (raw.messageType === 'market_update') {
+		return {
+			loopbackId: raw.loopbackId ?? '',
+			messageType: 'market_update',
+			marketId: raw.marketId ?? '',
+			indexPrice: raw.indexPrice ?? '',
+			updatedAt: raw.updatedAt ?? '',
+			...(raw.isOracleHealthy !== undefined
+				? { isOracleHealthy: raw.isOracleHealthy === 'true' }
+				: {}),
+			...(raw.activeFeedCount !== undefined
+				? { activeFeedCount: Number(raw.activeFeedCount) }
+				: {}),
+			...(raw.fundingRate !== undefined
+				? { fundingRate: raw.fundingRate }
+				: {}),
+		};
+	}
+
+	return raw as unknown as ToEngine & { loopbackId: string };
+}
