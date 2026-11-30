@@ -31,7 +31,7 @@ bun run dev    # bun run src/index.ts (port 3000)
 | `POST /onramp` | JWT (`token`) | Adds positive `amount` to `User.balance`, dispatches `onramp` (new total) to engine, persists total on `accepted`. |
 | `POST /orders` | JWT (`token`) | Validates `marketId`, `orderType` (`limit`/`market`), `side` (`buy`/`sell`), `qty > 0`, `leverage >= 1`, `time_in_force` (`gtc`/`ioc`/`fok` for limit; `ioc`/`fok` for market), optional `price`; dispatches `create_order`. |
 | `DELETE /orders` | JWT (`token`) | Verifies user exists in Postgres, validates `orderId` (`order-*`), dispatches `cancel_order`. |
-| `POST /admin/market` | `ADMIN_SECRET` (`token`) | Validates `slug`, `symbol`, `imageUrl`, `wssURL`, `httpsURL` (with `?symbol=` for `apps/ws`), saves `Market`, dispatches `create_market`. |
+| `POST /admin/market` | `ADMIN_SECRET` (`token`) | Validates `slug`, `symbol`, `imageUrl`, and paired `feeds` (`exchange`, `weight`, `httpsURL`, `wssURL`, weights summing to `100`), saves `Market` + `MarketFeed`, dispatches `create_market`. |
 | `POST /admin/market/:marketId/retry` | `ADMIN_SECRET` (`token`) | Re-dispatches `create_market` for an existing `Market`. |
 | `POST /admin/markets/launch` | `ADMIN_SECRET` (`token`) | Dispatches `create_market` and sends `onramp` for every Postgres `User.balance`. |
 

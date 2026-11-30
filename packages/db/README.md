@@ -12,7 +12,8 @@ PostgreSQL access layer using Prisma 7 (`@prisma/adapter-pg` + `pg`).
 ## Active Schema Models (`prisma/schema.prisma`)
 
 - **`User`**: `id` (UUID), `username`, `email` (unique), `password`, `balance` (decimal string, default `"0"`), `createdAt`, `updatedAt`.
-- **`Market`**: `id` (UUID), `slug` (unique), `symbol`, `imageUrl`, `wssURL`, `httpsURL`, `createdAt`, `updatedAt`.
+- **`Market`**: `id` (UUID), `slug` (unique), `symbol`, `imageUrl`, `feeds` (`MarketFeed[]`), `createdAt`, `updatedAt`.
+- **`MarketFeed`**: `id` (UUID), `marketId`, `exchange`, `wssURL`, `httpsURL`, `weight`, `createdAt`, `updatedAt` (`@@unique([marketId, exchange])`).
 
 ## Commands
 
