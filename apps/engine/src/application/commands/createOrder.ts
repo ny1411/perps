@@ -5,12 +5,10 @@ import { rejectOrder } from '../../utils/rejectOrder';
 import type { MatchFill, OpenOrder } from '../../domain/order.types';
 import { balances, orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
-import {
-	getLimitOrderReservePlan,
-	matchLimitOrder,
-	matchMarketOrder,
-} from '../../domain/matching';
 import { maxFeeRate, settleFills } from '../../domain/settlements';
+import { getLimitOrderReservePlan } from '../../domain/matching/marginPlanning';
+import { matchLimitOrder } from '../../domain/matching/limitMatching';
+import { matchMarketOrder } from '../../domain/matching/marketMatching';
 
 type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
 	loopbackId: string;
