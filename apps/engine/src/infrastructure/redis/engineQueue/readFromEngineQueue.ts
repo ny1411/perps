@@ -1,4 +1,4 @@
-import type { ToEngine } from 'commons';
+import { deserializeEngineMessage } from 'commons';
 import { client } from '../client';
 import { processEngineMessage } from '../../../application/processEngineMessage';
 import { replayFromLastProcessedId } from './replayEngineQueue';
@@ -33,9 +33,9 @@ export async function readFromEngineQueue() {
 
 		const entry = response[0]!.messages[0]!;
 
-		const message: {
-			loopbackId: string;
-		} & ToEngine = response[0]!.messages[0].message;
+		const message = deserializeEngineMessage(
+			entry.message as Record<string, string>,
+		);
 
 		try {
 			await processEngineMessage(message);

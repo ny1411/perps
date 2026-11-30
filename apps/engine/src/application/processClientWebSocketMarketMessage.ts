@@ -14,6 +14,9 @@ export async function processClientWebSocketMarketMessage() {
 				bids: Object.fromEntries(bids),
 				asks: Object.fromEntries(asks),
 				markPrice: orderbook.markPrice,
+				indexPrice: orderbook.indexPrice,
+				isOracleHealthy: orderbook.isOracleHealthy,
+				fundingRate: orderbook.fundingRate,
 				lastTradedPrice: orderbook.lastTradedPrice,
 			};
 

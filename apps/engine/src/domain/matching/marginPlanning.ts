@@ -2,11 +2,8 @@ import { Money } from '../../utils/money';
 import type { Orderbook } from '../order.types';
 import { getPositionKey, positions } from '../orderbook';
 import { takerFeeRate } from '../settlements';
-import {
-	getRestingOrderQtyForUser,
-	getSortedPrices,
-	isPositiveDecimalString,
-} from './bookHelpers';
+import { resolveEffectiveMarkPrice } from '../pricing/markPrice';
+import { getRestingOrderQtyForUser, getSortedPrices } from './bookHelpers';
 
 export type OppositePositionState = {
 	qty: Money;
@@ -208,15 +205,8 @@ export function getMarketPriceBound(
 	orderbook: Orderbook,
 	side: 'buy' | 'sell',
 ): Money | null {
-	const bestAskStr = getSortedPrices(orderbook.asks, 'buy')[0];
-	const bestBidStr = getSortedPrices(orderbook.bids, 'sell')[0];
-	const fallbackMark = isPositiveDecimalString(orderbook.markPrice)
-		? new Money(orderbook.markPrice)
-		: null;
-	const markPrice =
-		bestAskStr && bestBidStr
-			? new Money(bestBidStr).plus(bestAskStr).div(2)
-			: fallbackMark;
+	if (!orderbook.isOracleHealthy) return null;
+	const markPrice = resolveEffectiveMarkPrice(orderbook);
 	if (!markPrice) return null;
 
 	const slippage = new Money('0.025');

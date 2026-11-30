@@ -1,3 +1,7 @@
+import {
+	validateMarketFeeds,
+	type MarketFeedConfig,
+} from 'commons';
 import { prisma } from 'db';
 import { Router } from 'express';
 
@@ -6,8 +10,26 @@ import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEng
 
 export const adminRoute = Router();
 
+function parseStoredMarketFeeds(
+	feeds: Array<{
+		exchange: string;
+		weight: number;
+		httpsURL: string;
+		wssURL: string;
+	}>,
+): { ok: true; feeds: MarketFeedConfig[] } | { ok: false; error: string } {
+	return validateMarketFeeds(
+		feeds.map((feed) => ({
+			exchange: feed.exchange,
+			weight: feed.weight,
+			httpsURL: feed.httpsURL,
+			wssURL: feed.wssURL,
+		})),
+	);
+}
+
 adminRoute.post('/market', async (req, res) => {
-	const { slug, symbol, imageUrl, wssURL, httpsURL } = req.body ?? {};
+	const { slug, symbol, imageUrl, feeds } = req.body ?? {};
 	if (
 		typeof slug !== 'string' ||
 		!slug.trim() ||
@@ -15,11 +37,7 @@ adminRoute.post('/market', async (req, res) => {
 		!symbol.trim() ||
 		typeof imageUrl !== 'string' ||
 		!imageUrl.trim() ||
-		!URL.canParse(imageUrl.trim()) ||
-		typeof wssURL !== 'string' ||
-		!URL.canParse(wssURL.trim()) ||
-		typeof httpsURL !== 'string' ||
-		!URL.canParse(httpsURL.trim())
+		!URL.canParse(imageUrl.trim())
 	) {
 		return res.status(400).json({
 			status: 'error',
@@ -34,22 +52,12 @@ adminRoute.post('/market', async (req, res) => {
 			message: 'Image URL must use HTTP or HTTPS',
 		});
 	}
-	const wsUrl = new URL(wssURL.trim());
-	const httpUrl = new URL(httpsURL.trim());
-	if (wsUrl.protocol !== 'wss:' && wsUrl.protocol !== 'ws:') {
-		return res
-			.status(400)
-			.json({ status: 'error', message: 'WebSocket URL must use WS or WSS' });
-	}
-	if (httpUrl.protocol !== 'https:' && httpUrl.protocol !== 'http:') {
-		return res
-			.status(400)
-			.json({ status: 'error', message: 'HTTP URL must use HTTP or HTTPS' });
-	}
-	if (!symbol) {
+
+	const feedValidation = validateMarketFeeds(feeds);
+	if (!feedValidation.ok) {
 		return res.status(400).json({
 			status: 'error',
-			message: 'HTTP URL must include a symbol query parameter',
+			message: feedValidation.error,
 		});
 	}
 
@@ -75,9 +83,16 @@ adminRoute.post('/market', async (req, res) => {
 				slug: slug.trim(),
 				symbol: symbol.trim(),
 				imageUrl: url.toString(),
-				wssURL: wsUrl.toString(),
-				httpsURL: httpUrl.toString(),
+				feeds: {
+					create: feedValidation.feeds.map((feed) => ({
+						exchange: feed.exchange,
+						weight: feed.weight,
+						wssURL: feed.wssURL,
+						httpsURL: feed.httpsURL,
+					})),
+				},
 			},
+			include: { feeds: true },
 		});
 
 		const marketId = response.id;
@@ -85,10 +100,9 @@ adminRoute.post('/market', async (req, res) => {
 		try {
 			const queueLoopbackResponse = await sendToEngineQueue({
 				messageType: 'create_market',
-				marketId: marketId,
-				symbol: symbol,
-				wssURL: wsUrl.toString(),
-				httpsURL: httpUrl.toString(),
+				marketId,
+				symbol: response.symbol,
+				feeds: feedValidation.feeds,
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {
@@ -102,20 +116,20 @@ adminRoute.post('/market', async (req, res) => {
 			return res.status(503).json({
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
-				marketId: marketId,
+				marketId,
 			});
 		}
 
 		return res.status(201).json({
 			status: 'success',
 			message: 'Market created successfully',
-			marketId: marketId,
+			marketId,
 		});
 	} catch (e) {
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
-			message: message,
+			message,
 		});
 	}
 });
@@ -140,6 +154,7 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 	try {
 		const market = await prisma.market.findUnique({
 			where: { id: req.params.marketId },
+			include: { feeds: true },
 		});
 		if (!market) {
 			return res.status(404).json({
@@ -148,13 +163,21 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 			});
 		}
 
+		const parsedFeeds = parseStoredMarketFeeds(market.feeds);
+		if (!parsedFeeds.ok) {
+			return res.status(422).json({
+				status: 'error',
+				message: `Market has invalid exchange feeds: ${parsedFeeds.error}`,
+				marketId: market.id,
+			});
+		}
+
 		try {
 			const reply = await sendToEngineQueue({
 				messageType: 'create_market',
 				marketId: market.id,
 				symbol: market.symbol,
-				wssURL: market.wssURL,
-				httpsURL: market.httpsURL,
+				feeds: parsedFeeds.feeds,
 			});
 
 			if (reply.status !== 'accepted') {
@@ -181,7 +204,7 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
-			message: message,
+			message,
 		});
 	}
 });
@@ -213,6 +236,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 	try {
 		const market = await prisma.market.findFirst({
 			where: { id: marketId },
+			include: { feeds: true },
 		});
 		if (!market) {
 			return res.status(404).json({
@@ -221,13 +245,21 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			});
 		}
 
+		const parsedFeeds = parseStoredMarketFeeds(market.feeds);
+		if (!parsedFeeds.ok) {
+			return res.status(422).json({
+				status: 'error',
+				message: `Market has invalid exchange feeds: ${parsedFeeds.error}`,
+				marketId,
+			});
+		}
+
 		try {
 			const queueLoopbackResponse = await sendToEngineQueue({
 				messageType: 'create_market',
-				marketId: marketId,
+				marketId,
 				symbol: market.symbol,
-				wssURL: market.wssURL,
-				httpsURL: market.httpsURL,
+				feeds: parsedFeeds.feeds,
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {
@@ -241,7 +273,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			return res.status(503).json({
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
-				marketId: marketId,
+				marketId,
 			});
 		}
 
@@ -279,7 +311,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			const { code, message } = getPrismaErrorDetails(e);
 			return res.status(code!).json({
 				status: 'error',
-				message: message,
+				message,
 			});
 		}
 
@@ -291,7 +323,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
-			message: message,
+			message,
 		});
 	}
 });

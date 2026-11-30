@@ -17,12 +17,18 @@ function toEnginePosition(
 ): EnginePosition {
 	const book = booksByMarket.get(position.marketId);
 	const rawMark = book?.markPrice?.trim();
+	const rawIndex = book?.indexPrice?.trim();
 	const markPrice =
 		rawMark && /^\d+(\.\d+)?$/.test(rawMark) && new Money(rawMark).gt(0)
 			? rawMark
-			: book && book.lastTradedPrice > 0
-				? String(book.lastTradedPrice)
-				: null;
+			: book?.markPrice === null &&
+				  rawIndex &&
+				  /^\d+(\.\d+)?$/.test(rawIndex) &&
+				  new Money(rawIndex).gt(0)
+				? rawIndex
+				: book && book.lastTradedPrice > 0
+					? String(book.lastTradedPrice)
+					: null;
 
 	let unrealizedPnl = '0';
 	if (markPrice !== null) {

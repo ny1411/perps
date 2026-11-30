@@ -18,6 +18,7 @@
     "axios": "^1.21.1",
     "commons": "workspace:*",
     "db": "workspace:*",
+    "decimal.js": "^10.6.0",
     "redis": "^5.0.0"
   }
 }

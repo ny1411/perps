@@ -26,7 +26,7 @@ export async function processEngineMessage(
 			return handleCancelOrder(message, options);
 
 		case 'market_update':
-			return handleMarketUpdate(message);
+			return handleMarketUpdate(message, options);
 
 		case 'get_positions':
 			return handleGetPositions(message, options);

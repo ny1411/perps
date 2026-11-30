@@ -48,15 +48,30 @@ model User {
 }
 
 model Market {
-  id       String @id @default(uuid())
-  slug     String @unique
+  id       String       @id @default(uuid())
+  slug     String       @unique
   symbol   String
   imageUrl String
-  wssURL   String
-  httpsURL String
+  feeds    MarketFeed[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
+}
+
+model MarketFeed {
+  id       String @id @default(uuid())
+  marketId String
+  exchange String
+  wssURL   String
+  httpsURL String
+  weight   Float
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt()
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+
+  @@unique([marketId, exchange])
 }
 
 model Order {

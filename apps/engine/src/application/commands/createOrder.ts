@@ -9,6 +9,7 @@ import { maxFeeRate, settleFills } from '../../domain/settlements';
 import { getLimitOrderReservePlan } from '../../domain/matching/marginPlanning';
 import { matchLimitOrder } from '../../domain/matching/limitMatching';
 import { matchMarketOrder } from '../../domain/matching/marketMatching';
+import { getEngineFreezeReason } from '../../domain/pricing/markPrice';
 
 type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
 	loopbackId: string;
@@ -52,6 +53,14 @@ export async function handleCreateOrder(
 	if (!orderbook) {
 		if (!isReplay) {
 			await rejectOrder('Market not found in engine', loopbackId);
+		}
+		return;
+	}
+
+	const freezeReason = getEngineFreezeReason({ isReplay });
+	if (freezeReason) {
+		if (!isReplay) {
+			await rejectOrder(freezeReason, loopbackId);
 		}
 		return;
 	}

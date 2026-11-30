@@ -1,4 +1,4 @@
-import type { ToEngine } from 'commons';
+import { deserializeEngineMessage } from 'commons';
 import { processEngineMessage } from '../../../application/processEngineMessage';
 import { client } from '../client';
 import {
@@ -55,9 +55,9 @@ export async function replayFromLastProcessedId() {
 		if (!entries || entries.length === 0) break;
 
 		for (const entry of entries) {
-			const message = entry.message as unknown as {
-				loopbackId: string;
-			} & ToEngine;
+			const message = deserializeEngineMessage(
+				entry.message as Record<string, string>,
+			);
 
 			await processEngineMessage(message, { isReplay: true });
 			await client.xAck(ENGINE_STREAM_KEY, ENGINE_CONSUMER_GROUP, entry.id);

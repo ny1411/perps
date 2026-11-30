@@ -1,23 +1,29 @@
 import type { ToEngine } from 'commons';
-import { Money } from '../../utils/money';
+import { isPositiveDecimalString } from '../../domain/matching/bookHelpers';
 import { orderbooks } from '../../domain/orderbook';
+import { applyMarketIndexUpdate } from '../../domain/pricing/markPrice';
 
-type updateMarket = Extract<ToEngine, { messageType: 'market_update' }>;
+type UpdateMarket = Extract<ToEngine, { messageType: 'market_update' }>;
 
-export async function handleMarketUpdate(message: updateMarket) {
-	console.log('Updating market');
+export async function handleMarketUpdate(
+	message: UpdateMarket,
+	options?: { isReplay?: boolean },
+) {
 	const existing = orderbooks.find(
 		(book) => book.marketId === message.marketId,
 	);
+	if (!existing) return;
 
 	if (
-		existing &&
-		typeof message.markPrice === 'string' &&
-		/^\d+(\.\d+)?$/.test(message.markPrice.trim()) &&
-		new Money(message.markPrice.trim()).gt(0)
+		message.isOracleHealthy === false ||
+		!isPositiveDecimalString(message.indexPrice?.trim())
 	) {
-		existing.markPrice = message.markPrice.trim();
+		existing.isOracleHealthy = false;
+		return;
 	}
 
-	console.log('Updated market');
+	applyMarketIndexUpdate(existing, message.indexPrice, message.updatedAt, {
+		fundingRate: message.fundingRate,
+		isReplay: options?.isReplay,
+	});
 }

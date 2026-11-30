@@ -13,6 +13,7 @@ import {
 	orderbooks,
 	positions,
 } from '../../domain/orderbook';
+import { DEFAULT_FUNDING_PERIOD_HOURS } from '../../domain/pricing/markPrice';
 import {
 	getLastProcessedId,
 	setLastProcessedId,
@@ -139,6 +140,16 @@ export async function restoreFromSnapshot() {
 		const restoredOrderbooks: Orderbook[] = snapshotData.orderbooks.map(
 			({ bids, asks, ...oldOrderbook }) => ({
 				...oldOrderbook,
+				indexPrice: oldOrderbook.indexPrice ?? null,
+				isOracleHealthy: oldOrderbook.isOracleHealthy ?? false,
+				lastIndexUpdatedAt: oldOrderbook.lastIndexUpdatedAt ?? null,
+				lastLiveReceiptMs: null,
+				fundingRate: oldOrderbook.fundingRate ?? '0',
+				fundingPeriodHours:
+					oldOrderbook.fundingPeriodHours ?? DEFAULT_FUNDING_PERIOD_HOURS,
+				biasSamples: Array.isArray(oldOrderbook.biasSamples)
+					? oldOrderbook.biasSamples
+					: [],
 				bids: new Map(bids),
 				asks: new Map(asks),
 			}),

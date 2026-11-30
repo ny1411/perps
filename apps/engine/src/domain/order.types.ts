@@ -1,3 +1,5 @@
+import type { MarketFeedConfig } from 'commons';
+
 export type OpenOrder = {
 	userId: string;
 	originalOrderId: string;
@@ -22,6 +24,14 @@ export interface Orderbook {
 	asks: Map<string, Ask>;
 	lastTradedPrice: number;
 	markPrice: string | null;
+	indexPrice: string | null;
+	isOracleHealthy: boolean;
+	lastIndexUpdatedAt: number | null;
+	lastLiveReceiptMs: number | null;
+	fundingRate: string;
+	fundingPeriodHours: number;
+	biasSamples: string[];
+	feeds?: MarketFeedConfig[];
 	marketId: string;
 	symbol: string;
 }
