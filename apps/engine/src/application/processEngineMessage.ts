@@ -4,6 +4,7 @@ import { handleCreateMarket } from './commands/createMarket';
 import { handleCancelOrder } from './commands/cancelOrder';
 import { handleCreateOrder } from './commands/createOrder';
 import { handleGetPositions } from './commands/getPositions';
+import { handleGetUserFees } from './commands/getUserFees';
 import { handleMarketUpdate } from './commands/marketUpdate';
 
 export async function processEngineMessage(
@@ -30,5 +31,8 @@ export async function processEngineMessage(
 
 		case 'get_positions':
 			return handleGetPositions(message, options);
+
+		case 'get_user_fees':
+			return handleGetUserFees(message, options);
 	}
 }

@@ -1,4 +1,19 @@
-import type { MarketFeedConfig } from 'commons';
+import type { FeeVaultSnapshot, MarketFeedConfig } from 'commons';
+
+export type UserVolumeEntry = {
+	timestamp: number;
+	notional: string;
+};
+
+export type UserVolumeState = {
+	latestTimestampMs: number;
+	entries: UserVolumeEntry[];
+};
+
+export type FeeVaultState = Omit<
+	FeeVaultSnapshot,
+	'fundingFeeRate' | 'liquidationFeeRate'
+>;
 
 export type OpenOrder = {
 	userId: string;
@@ -78,6 +93,10 @@ export type MatchFill = {
 	takerReservedFee: string;
 	makerFee: string;
 	takerFee: string;
+	makerFeeRate?: string;
+	takerFeeRate?: string;
+	makerTier?: string;
+	takerTier?: string;
 	makerRealizedPnl: string;
 	takerRealizedPnl: string;
 	timestamp: number;

@@ -1,4 +1,5 @@
 import type { MarketFeedConfig } from './exchangeRegistry';
+import type { FeeVaultSnapshot, UserFeeProfile } from './fees';
 
 export {
 	EXCHANGE_REGISTRY,
@@ -11,6 +12,22 @@ export {
 	type ExchangeSpec,
 	type MarketFeedConfig,
 } from './exchangeRegistry';
+
+export {
+	DEFAULT_FEE_TIERS,
+	DEFAULT_FUNDING_FEE_RATE,
+	DEFAULT_LIQUIDATION_FEE_RATE,
+	VOLUME_WINDOW_DAYS,
+	VOLUME_WINDOW_MS,
+	compareNonNegativeDecimals,
+	resolveFeeTierForVolume,
+	type FeeScheduleResponse,
+	type FeeTierConfig,
+	type FeeTierId,
+	type FeeVaultSnapshot,
+	type MarketFeeTotals,
+	type UserFeeProfile,
+} from './fees';
 
 type LimitOrder = {
 	type: 'limit';
@@ -66,6 +83,10 @@ export type ToEngine =
 			messageType: 'get_positions';
 			userId: string;
 			marketId?: string;
+	  }
+	| {
+			messageType: 'get_user_fees';
+			userId: string;
 	  };
 
 export type CreateOrderCommand = CreateOrder;
@@ -94,6 +115,10 @@ export type MatchFill = {
 	takerSide: 'buy' | 'sell';
 	makerFee: string;
 	takerFee: string;
+	makerFeeRate?: string;
+	takerFeeRate?: string;
+	makerTier?: string;
+	takerTier?: string;
 	makerRealizedPnl: string;
 	takerRealizedPnl: string;
 	makerOrderId: string;
@@ -120,6 +145,8 @@ export type EngineReply = {
 	result?: Result;
 	balanceUpdates?: Record<string, string>;
 	positions?: EnginePosition[];
+	feeProfile?: UserFeeProfile;
+	feeVault?: FeeVaultSnapshot;
 };
 
 // serialize & deserialize a ToEngine stream command into safe Redis flat string
