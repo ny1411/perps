@@ -80,6 +80,7 @@ export type EnginePosition = {
 	margin: string;
 	leverage: string;
 	realizedPnl: string;
+	cumulativeFunding?: string;
 	markPrice: string | null;
 	unrealizedPnl: string;
 };

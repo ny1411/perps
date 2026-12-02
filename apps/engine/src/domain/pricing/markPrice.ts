@@ -5,6 +5,15 @@ import {
 	getSortedPrices,
 	isPositiveDecimalString,
 } from '../matching/bookHelpers';
+import {
+	calculateImpactPrices,
+	calculatePremiumIndex,
+	computePeriodFundingRate,
+	recordPremiumObservation,
+	resetPremiumAccumulator,
+	settleMarketFunding,
+	type FundingSettlementResult,
+} from './funding';
 
 export const ORACLE_STALE_MS = 60_000;
 export const BIAS_WINDOW_SIZE = 30;
@@ -59,6 +68,9 @@ export function applyMarketIndexUpdate(
 	price2: Money;
 	contractPrice: Money;
 	markPrice: Money;
+	fundingRate: string;
+	fundingSettled: FundingSettlementResult | null;
+	fundingSkipped: boolean;
 } {
 	const priceIndex = new Money(rawIndexPrice.trim());
 	const parsedTimestamp = Date.parse(updatedAtIso);
@@ -66,16 +78,50 @@ export function applyMarketIndexUpdate(
 		? parsedTimestamp
 		: (options?.nowMs ?? Date.now());
 
-	if (isValidDecimalString(options?.fundingRate)) {
-		orderbook.fundingRate = options!.fundingRate.trim();
+	const hasExplicitFundingRate = isValidDecimalString(options?.fundingRate);
+	if (hasExplicitFundingRate) {
+		orderbook.fundingRate = options!.fundingRate!.trim();
 	}
-	const fundingRate = new Money(orderbook.fundingRate || '0');
+
 	const fundingPeriodHours =
 		orderbook.fundingPeriodHours > 0
 			? orderbook.fundingPeriodHours
 			: DEFAULT_FUNDING_PERIOD_HOURS;
 	const fundingPeriodMs = fundingPeriodHours * MS_PER_HOUR;
+	const currentPeriodIndex = Math.floor(tickMs / fundingPeriodMs);
+	const nextFundingTimeMs = (currentPeriodIndex + 1) * fundingPeriodMs;
 
+	const prevUpdatedAt = orderbook.lastIndexUpdatedAt;
+	const prevPeriodIndex =
+		orderbook.lastFundingPeriodIndex ??
+		(prevUpdatedAt !== null ? Math.floor(prevUpdatedAt / fundingPeriodMs) : null);
+
+	let shouldSettleBoundary = false;
+	let fundingSkipped = false;
+
+	if (prevPeriodIndex !== null && currentPeriodIndex > prevPeriodIndex) {
+		const gapMs =
+			prevUpdatedAt !== null ? tickMs - prevUpdatedAt : Number.POSITIVE_INFINITY;
+		const crossedSingleBoundary = currentPeriodIndex === prevPeriodIndex + 1;
+		const isWithinGapLimit =
+			crossedSingleBoundary && gapMs >= 0 && gapMs <= ORACLE_STALE_MS;
+
+		if (isWithinGapLimit) {
+			if (!hasExplicitFundingRate) {
+				orderbook.fundingRate = computePeriodFundingRate(
+					orderbook,
+					fundingPeriodHours,
+				).toFixed();
+			}
+			shouldSettleBoundary = true;
+		} else {
+			fundingSkipped = true;
+		}
+
+		resetPremiumAccumulator(orderbook);
+	}
+
+	const fundingRate = new Money(orderbook.fundingRate || '0');
 	const elapsedInPeriod = ((tickMs % fundingPeriodMs) + fundingPeriodMs) % fundingPeriodMs;
 	const remainingMs =
 		elapsedInPeriod === 0 ? 0 : fundingPeriodMs - elapsedInPeriod;
@@ -132,12 +178,44 @@ export function applyMarketIndexUpdate(
 	orderbook.indexPrice = priceIndex.toFixed();
 	orderbook.markPrice = markPrice.toFixed();
 	orderbook.isOracleHealthy = true;
-	orderbook.lastIndexUpdatedAt = tickMs;
+
+	if (prevUpdatedAt === null || tickMs >= prevUpdatedAt) {
+		orderbook.lastIndexUpdatedAt = tickMs;
+		orderbook.lastFundingPeriodIndex = currentPeriodIndex;
+		orderbook.nextFundingTimeMs = nextFundingTimeMs;
+
+		const { impactBidPrice, impactAskPrice } = calculateImpactPrices(
+			orderbook,
+			priceIndex,
+		);
+		const premiumIndex = calculatePremiumIndex(
+			priceIndex,
+			impactBidPrice,
+			impactAskPrice,
+		);
+		recordPremiumObservation(orderbook, premiumIndex);
+	}
+
 	if (options?.isReplay !== true) {
 		orderbook.lastLiveReceiptMs = options?.nowMs ?? Date.now();
 	}
 
-	return { priceIndex, price1, price2, contractPrice, markPrice };
+	const fundingSettled = shouldSettleBoundary
+		? settleMarketFunding(orderbook, fundingRate, markPrice, tickMs, {
+				isReplay: options?.isReplay,
+			})
+		: null;
+
+	return {
+		priceIndex,
+		price1,
+		price2,
+		contractPrice,
+		markPrice,
+		fundingRate: orderbook.fundingRate,
+		fundingSettled,
+		fundingSkipped,
+	};
 }
 
 /**

@@ -149,6 +149,7 @@ function settleParticipantFills({
 				margin: requiredPositionMargin.toFixed(),
 				leverage: leverage.toFixed(),
 				realizedPnl: '0',
+				cumulativeFunding: '0',
 			};
 
 			positions.set(positionKey, newPosition);

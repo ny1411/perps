@@ -1,4 +1,5 @@
 import { orderbooks } from '../domain/orderbook';
+import { DEFAULT_MAX_LEVERAGE } from '../domain/pricing/funding';
 import { publisher } from '../infrastructure/redis/client';
 
 export async function processClientWebSocketMarketMessage() {
@@ -17,6 +18,9 @@ export async function processClientWebSocketMarketMessage() {
 				indexPrice: orderbook.indexPrice,
 				isOracleHealthy: orderbook.isOracleHealthy,
 				fundingRate: orderbook.fundingRate,
+				fundingPeriodHours: orderbook.fundingPeriodHours,
+				nextFundingTime: orderbook.nextFundingTimeMs ?? null,
+				maxLeverage: orderbook.maxLeverage ?? DEFAULT_MAX_LEVERAGE,
 				lastTradedPrice: orderbook.lastTradedPrice,
 			};
 

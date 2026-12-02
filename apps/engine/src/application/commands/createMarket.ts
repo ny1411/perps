@@ -1,5 +1,9 @@
 import type { ToEngine } from 'commons';
 import { orderbooks } from '../../domain/orderbook';
+import {
+	DEFAULT_IMPACT_MARGIN_NOTIONAL,
+	DEFAULT_MAX_LEVERAGE,
+} from '../../domain/pricing/funding';
 import { DEFAULT_FUNDING_PERIOD_HOURS } from '../../domain/pricing/markPrice';
 import { publisher } from '../../infrastructure/redis/client';
 
@@ -30,6 +34,14 @@ export async function handleCreateMarket(
 			lastLiveReceiptMs: null,
 			fundingRate: '0',
 			fundingPeriodHours: DEFAULT_FUNDING_PERIOD_HOURS,
+			maxLeverage: DEFAULT_MAX_LEVERAGE,
+			impactMarginNotional: DEFAULT_IMPACT_MARGIN_NOTIONAL,
+			lastFundingPeriodIndex: null,
+			lastFundingSettledAt: null,
+			nextFundingTimeMs: null,
+			premiumIndexSum: '0',
+			premiumWeightedSum: '0',
+			premiumSampleCount: 0,
 			biasSamples: [],
 			feeds,
 			marketId: message.marketId,

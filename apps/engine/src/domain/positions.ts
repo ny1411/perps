@@ -44,6 +44,7 @@ function toEnginePosition(
 
 	return {
 		...position,
+		cumulativeFunding: position.cumulativeFunding ?? '0',
 		markPrice,
 		unrealizedPnl,
 	};

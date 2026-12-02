@@ -13,6 +13,10 @@ import {
 	orderbooks,
 	positions,
 } from '../../domain/orderbook';
+import {
+	DEFAULT_IMPACT_MARGIN_NOTIONAL,
+	DEFAULT_MAX_LEVERAGE,
+} from '../../domain/pricing/funding';
 import { DEFAULT_FUNDING_PERIOD_HOURS } from '../../domain/pricing/markPrice';
 import {
 	getLastProcessedId,
@@ -147,6 +151,15 @@ export async function restoreFromSnapshot() {
 				fundingRate: oldOrderbook.fundingRate ?? '0',
 				fundingPeriodHours:
 					oldOrderbook.fundingPeriodHours ?? DEFAULT_FUNDING_PERIOD_HOURS,
+				maxLeverage: oldOrderbook.maxLeverage ?? DEFAULT_MAX_LEVERAGE,
+				impactMarginNotional:
+					oldOrderbook.impactMarginNotional ?? DEFAULT_IMPACT_MARGIN_NOTIONAL,
+				lastFundingPeriodIndex: oldOrderbook.lastFundingPeriodIndex ?? null,
+				lastFundingSettledAt: oldOrderbook.lastFundingSettledAt ?? null,
+				nextFundingTimeMs: oldOrderbook.nextFundingTimeMs ?? null,
+				premiumIndexSum: oldOrderbook.premiumIndexSum ?? '0',
+				premiumWeightedSum: oldOrderbook.premiumWeightedSum ?? '0',
+				premiumSampleCount: oldOrderbook.premiumSampleCount ?? 0,
 				biasSamples: Array.isArray(oldOrderbook.biasSamples)
 					? oldOrderbook.biasSamples
 					: [],
@@ -163,7 +176,10 @@ export async function restoreFromSnapshot() {
 
 		positions.clear();
 		for (const [key, position] of snapshotData.positions ?? []) {
-			positions.set(key, { ...position });
+			positions.set(key, {
+				...position,
+				cumulativeFunding: position.cumulativeFunding ?? '0',
+			});
 		}
 
 		fillsByMarket.clear();

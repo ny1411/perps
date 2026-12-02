@@ -9,6 +9,7 @@ import { maxFeeRate, settleFills } from '../../domain/settlements';
 import { getLimitOrderReservePlan } from '../../domain/matching/marginPlanning';
 import { matchLimitOrder } from '../../domain/matching/limitMatching';
 import { matchMarketOrder } from '../../domain/matching/marketMatching';
+import { DEFAULT_MAX_LEVERAGE } from '../../domain/pricing/funding';
 import { getEngineFreezeReason } from '../../domain/pricing/markPrice';
 
 type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
@@ -68,6 +69,7 @@ export async function handleCreateOrder(
 	switch (message.type) {
 		case 'limit': {
 			console.log('Inside limit order');
+			const maxLeverage = orderbook.maxLeverage ?? DEFAULT_MAX_LEVERAGE;
 			if (
 				message.type !== 'limit' ||
 				(message.side !== 'buy' && message.side !== 'sell') ||
@@ -75,6 +77,7 @@ export async function handleCreateOrder(
 				!positiveDecimalCheck(message.qty) ||
 				!positiveDecimalCheck(message.leverage) ||
 				new Money(message.leverage).lt(1) || // check leverage < 1
+				new Money(message.leverage).gt(maxLeverage) ||
 				(message.time_in_force !== 'gtc' &&
 					message.time_in_force !== 'ioc' &&
 					message.time_in_force !== 'fok')
@@ -219,12 +222,14 @@ export async function handleCreateOrder(
 		case 'market': {
 			console.log('Inside market order');
 
+			const maxLeverage = orderbook.maxLeverage ?? DEFAULT_MAX_LEVERAGE;
 			if (
 				message.type !== 'market' ||
 				(message.side !== 'buy' && message.side !== 'sell') ||
 				!positiveDecimalCheck(message.qty) ||
 				!positiveDecimalCheck(message.leverage) ||
 				new Money(message.leverage).lt(1) || // check leverage < 1
+				new Money(message.leverage).gt(maxLeverage) ||
 				(message.time_in_force !== 'ioc' && message.time_in_force !== 'fok')
 			) {
 				if (!isReplay) {
