@@ -30,6 +30,14 @@ export interface Orderbook {
 	lastLiveReceiptMs: number | null;
 	fundingRate: string;
 	fundingPeriodHours: number;
+	maxLeverage?: number;
+	impactMarginNotional?: string;
+	lastFundingPeriodIndex?: number | null;
+	lastFundingSettledAt?: number | null;
+	nextFundingTimeMs?: number | null;
+	premiumIndexSum?: string;
+	premiumWeightedSum?: string;
+	premiumSampleCount?: number;
 	biasSamples: string[];
 	feeds?: MarketFeedConfig[];
 	marketId: string;
@@ -48,6 +56,7 @@ export type Position = {
 	margin: string;
 	leverage: string;
 	realizedPnl: string;
+	cumulativeFunding?: string;
 };
 
 export type MatchFill = {
