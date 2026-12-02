@@ -11,6 +11,7 @@ export default defineConfig({
       '/onramp': 'http://localhost:3000',
       '/admin': 'http://localhost:3000',
       '/positions': 'http://localhost:3000',
+      '/fees': 'http://localhost:3000',
     },
   },
 });

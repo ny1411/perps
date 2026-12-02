@@ -10,6 +10,9 @@ TypeScript-only workspace package defining the Redis Stream message contracts be
   - `cancel_order`: `{ marketId, orderId, userId }`
   - `create_market`: `{ marketId, symbol, feeds }` (`feeds`: paired `{ exchange, weight, httpsURL, wssURL }` entries summing to `100`)
   - `market_update`: `{ marketId, indexPrice, updatedAt, isOracleHealthy?, activeFeedCount?, fundingRate? }`
+  - `get_positions`: `{ userId, marketId? }`
+  - `get_user_fees`: `{ userId }`
+- **Fee Schedule (`fees.ts`):** `DEFAULT_FEE_TIERS` (11 tiers from `$0` to `>= $250M`), `DEFAULT_FUNDING_FEE_RATE` (`'0'`), `DEFAULT_LIQUIDATION_FEE_RATE` (`'0.01'`), `resolveFeeTierForVolume`.
 - **Exchange Registry (`exchangeRegistry.ts`)**: `EXCHANGE_REGISTRY`, `validateMarketFeeds`, `serializeEngineMessage`, `deserializeEngineMessage`.
-- **`Result`**: `{ orderId, status: 'Open' | 'PartiallyFilled' | 'Filled', filledQty, remainingQty, fills }`.
-- **`EngineReply`**: `{ loopbackId, status?: 'accepted' | 'rejected', message?, orderId?, initialMargin?, result? }` returned via stream `to-backend`.
+- **`Result`**: `{ orderId, status: 'Open' | 'PartiallyFilled' | 'Filled' | 'Closed', filledQty, remainingQty, fills }`.
+- **`EngineReply`**: `{ loopbackId, status?: 'accepted' | 'rejected', message?, orderId?, initialMargin?, result?, balanceUpdates?, positions?, feeProfile?, feeVault? }` returned via stream `to-backend`.

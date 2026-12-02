@@ -5,7 +5,7 @@ In-memory matching and balance engine consuming Redis Stream commands (`engine`)
 ## Stack & Env
 
 - **Stack:** Bun, `redis` (Streams), `decimal.js` (`precision: 40`), `commons`.
-- **Env:** `SNAPSHOT_VERSION` (required to write/restore snapshots).
+- **Env:** `SNAPSHOT_VERSION` (required to write/restore snapshots); optional fee overrides `MAKER_FEE_RATE`, `TAKER_FEE_RATE`, `FUNDING_FEE_RATE` (default `0`), `LIQUIDATION_FEE_RATE` (default `0.01`), `FEE_TIERS_JSON`.
 
 ## Run
 
@@ -22,7 +22,13 @@ bun run index.ts
 4. Schedules `saveToSnapshots()` every `10` minutes and runs three concurrent loops:
    - `readFromEngineQueue()`: blocks on `engine` (`xReadGroup`, `COUNT: 1`), dispatches `processEngineMessage`, calls `xAck`, updates `lastProcessedId`.
    - `sendMarketDataToClientWebSocket()`: every `1s`, pushes `orderbook_snapshot` for every market to `client-ws`.
-   - `sendBalanceDataToClientWebSocket()`: every `1s`, pushes `user_snapshot` (`availableBalance`, `lockedBalance`) for every user to `client-ws`.
+   - `sendBalanceDataToClientWebSocket()`: every `1s`, pushes `user_snapshot` (`availableBalance`, `lockedBalance`, `positions`, `feeTier`) for every user to `client-ws`.
+
+## Fee Schedule & Vault (`src/domain/fees.ts`, `src/domain/settlements.ts`)
+
+- **Volume-Tiered Maker/Taker Fees:** Uses 11 rolling 30-day notional volume tiers from `Tier 1` (`$0`: `0.020%` maker / `0.050%` taker) through `Tier 2` (`>= $500,000`: `0.019%` / `0.045%`) up to `VIP 5` (`>= $250,000,000`: `0.000%` / `0.015%`). Both maker and taker fills increment 30d user volume; deducted trading fees are accumulated in `feeVault` (persisted in snapshots) for future Insurance Fund allocation.
+- **Funding Rate Fees:** `0%` (`FUNDING_FEE_RATE = '0'`); hourly funding settlements are pure peer-to-peer transfers.
+- **Liquidation Fees (Not Implemented):** Configured target is `1.0%` (`LIQUIDATION_FEE_RATE = '0.01'`), documented in [docs/FEES_AND_INSURANCE.md](../../docs/FEES_AND_INSURANCE.md) and exposed via `getConfiguredLiquidationFeeRate()` for the upcoming liquidation module.
 
 ## Command Handling (`src/application/commands/`)
 
@@ -32,9 +38,10 @@ bun run index.ts
 - `create_order`: rejects all new orders across the engine while any market lacks a fresh active price feed (`isOracleHealthy`, `indexPrice`, `markPrice`, `<= 60s` age).
   - `limit`: validates positive decimal `price`, `qty`, `1 <= leverage <= 50`, `time_in_force` (`gtc` | `ioc` | `fok`); reserves `price * qty / leverage` from `available` to `locked`; matches via `matchLimitOrder` (price-time FIFO); refunds unfilled `ioc` margin; rests unfilled `gtc` remainder.
   - `market`: requires `available > 0`, `1 <= leverage <= 50`, `time_in_force` (`ioc` | `fok`); matches via `matchMarketOrder` within `±2.5%` of authoritative `orderbook.markPrice` (falling back to `indexPrice` if `markPrice` is `null`), locking `price * fillQty / leverage` per fill.
-- `cancel_order`: removes resting order by `orderId` + `userId` and returns proportional `initialMargin` to `available`.
+- `cancel_order`: removes resting order by `orderId` + `userId` and returns proportional `initialMargin` and `remainingFeeReserve` to `available`.
+- `get_user_fees`: returns user's rolling 30-day volume, resolved tier rates (`feeProfile`), and `feeVault` totals.
 
 ## Current Engine Gaps
 
-- **No complete liquidation / insurance fund or DB fill persistence:** `requestPositionLiquidation` and `requestInsuranceFundCoverage` are defined extension hooks for funding shortfalls; maintenance margin checks, full position liquidations, insurance fund reserves, and persisted Postgres fills are not yet implemented.
+- **No complete liquidation / insurance fund or DB fill persistence:** `requestPositionLiquidation` and `requestInsuranceFundCoverage` are defined extension hooks for funding shortfalls; maintenance margin checks, full position liquidations (planned `1.0%` liquidation fee), insurance fund reserves backed by `feeVault`, and persisted Postgres fills are not yet implemented.
 - **Known baseline bugs:** Limit `fok` rejection leaks locked `initialMargin` and replies `accepted`; `matchLimitOrder`/`matchMarketOrder` swap `'Closed'` and `'Filled'` statuses; `marketMatchMaker` crashes if either book side is empty; `cancelOrder` omits `await` on `removeOrder` and doesn't decrement `offer.availableQty`; `replayFromLastProcessedId` doesn't advance its local `lastProcessedId` inside the `while (true)` pagination loop.

@@ -38,7 +38,7 @@ flowchart TB
 ## Runtime Services
 
 ### 1. `apps/backend` (Express 5, `:3000`)
-- Mounts `/auth`, `/orders`, `/admin`, `/positions`, plus `/dashboard` and `/onramp` in `src/app.ts`.
+- Mounts `/auth`, `/orders`, `/admin`, `/positions`, `/fees`, plus `/dashboard` and `/onramp` in `src/app.ts`.
 - Enforces JSON object bodies (`requireJsonObjectBody`) on mutations and authenticates users via JWT in `req.headers.token` (`PUBLIC_JWT_SECRET`, payload `{ userId }`).
 - Correlates Redis RPC calls (`sendToEngineQueue` → `engine` stream → `to-backend` stream) using `loopbackId` with a 10s timeout; serializes concurrent `/onramp` requests per user via `runForUser`.
 - Decimal arithmetic uses `decimal.js` (`src/utils/money.ts`).
@@ -52,6 +52,7 @@ flowchart TB
 | `DELETE /orders` | JWT (`token`) | Validates `orderId` (`order-*`) and user existence, dispatches `cancel_order`. |
 | `POST /admin/market`, `POST /admin/market/:marketId/retry` | `ADMIN_SECRET` (`token`) | Stores `Market` (`slug`, `symbol`, `imageUrl`, `wssURL`, `httpsURL`), dispatches `create_market` (retry re-dispatches). |
 | `POST /admin/markets/launch` | `ADMIN_SECRET` (`token`) | Re-initializes market and sends all Postgres `User.balance` totals to engine via `onramp`. |
+| `GET /fees/schedule`, `GET /fees/me` | Public / JWT (`token`) | Returns 11-tier volume fee schedule (`0%` funding fee, `1.0%` planned liquidation fee) / caller's live 30d volume tier via `get_user_fees`. |
 
 ### 2. `apps/engine` (Bun worker)
 - **Startup:** Restores latest `snapshot-*.json` matching `SNAPSHOT_VERSION` (`src/infrastructure/snapshot/snapshot.ts`), replays unacknowledged/newer `engine` stream entries (`replayFromLastProcessedId`), ensures Redis consumer groups (`engine`, `client-ws`), schedules snapshots every 10 minutes, and runs `readFromEngineQueue()`, `sendMarketDataToClientWebSocket()` (1s), and `sendBalanceDataToClientWebSocket()` (1s).
@@ -60,10 +61,13 @@ flowchart TB
   - `onramp`: Sets `balances.get(userId)` (`available = amount - locked` for existing users, or `{ available: amount, locked: '0' }`).
   - `market_update`: Updates `orderbook.markPrice` on matching `marketId`.
   - `create_order`:
-    - `limit`: Pre-locks `price * qty / leverage` from `available` to `locked`, runs `matchLimitOrder` (best-price + FIFO), unlocks unfilled `ioc` margin, rests unfilled `gtc` orders.
-    - `market`: Validates `available > 0`, runs `matchMarketOrder` within a `±2.5%` bound around book midpoint `(bestBid + bestAsk) / 2` (clamped by `available * leverage / price`), locks `price * fillQty / leverage` per fill.
-  - `cancel_order`: Removes user's resting order from `bids`/`asks` and releases proportional margin.
-- **Snapshots to `client-ws`:** Publishes `orderbook_snapshot` (`marketId`, `symbol`, `bids`, `asks`, `markPrice`, `lastTradedPrice`) and `user_snapshot` (`userId`, `availableBalance`, `lockedBalance`) every 1s.
+    - Applies 11-tier 30-day rolling notional volume maker/taker fee rates (`$0` Tier 1 `0.020%/0.050%` down to `>= $250M` VIP 5 `0%/0.015%`), tracks per-user 30d fill volume, and credits deducted fees into `feeVault` (persisted in snapshots).
+    - `limit`: Pre-locks `price * qty / leverage` + fee reserve from `available` to `locked`, runs `matchLimitOrder` (best-price + FIFO), unlocks unfilled `ioc` margin/fee reserve, rests unfilled `gtc` orders.
+    - `market`: Validates `available > 0`, runs `matchMarketOrder` within a `±2.5%` bound around mark/index price (clamped by `available` covering margin + tier taker fee), locks `price * fillQty / leverage` per fill.
+  - `cancel_order`: Removes user's resting order from `bids`/`asks` and releases proportional margin and fee reserve.
+  - `get_user_fees`: Returns user's 30d volume, active fee tier, and `feeVault` totals.
+- **Snapshots to `client-ws`:** Publishes `orderbook_snapshot` (`marketId`, `symbol`, `bids`, `asks`, `markPrice`, `lastTradedPrice`) and `user_snapshot` (`userId`, `availableBalance`, `lockedBalance`, `positions`, `feeTier`) every 1s.
+- **Fee & Insurance Spec:** See [docs/FEES_AND_INSURANCE.md](docs/FEES_AND_INSURANCE.md) (`0%` funding rate fee, `1.0%` planned liquidation fee).
 
 ### 3. `apps/ws` (External Market-Data Indexer)
 - Polls Postgres `Market` every 10s (`syncMarkets`).
