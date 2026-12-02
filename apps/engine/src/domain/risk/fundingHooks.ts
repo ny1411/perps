@@ -1,5 +1,15 @@
 import { Money } from '../../utils/money';
+import { getFeeConfig } from '../fees';
 import type { Orderbook, Position } from '../order.types';
+
+/**
+ * Planned liquidation clearance fee rate (default 1.0% / 0.01 per fill).
+ * Liquidation execution is not yet implemented; this helper exposes the
+ * configured fee rate for future liquidation & insurance fund integration.
+ */
+export function getConfiguredLiquidationFeeRate(): Money {
+	return getFeeConfig().liquidationFeeRate;
+}
 
 export type LiquidationRequest = {
 	orderbook: Orderbook;

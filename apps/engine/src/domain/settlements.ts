@@ -4,17 +4,18 @@ import {
 	getPositionKey,
 	positions,
 } from './orderbook';
+import {
+	getFeeConfig,
+	getUserFeeRates,
+	recordCollectedTradingFee,
+	recordUserTradeVolume,
+} from './fees';
 import { Money } from '../utils/money';
 import type { MatchFill, Orderbook, Position } from './order.types';
 
-const makerFees: string = process.env.MAKER_FEE_RATE!;
-const takerFees: string = process.env.TAKER_FEE_RATE!;
-if (!makerFees || !takerFees) {
-	throw new Error('Settlement fees not available');
-}
-
-export const makerFeeRate = new Money(makerFees);
-export const takerFeeRate = new Money(takerFees);
+const initialFeeConfig = getFeeConfig();
+export const makerFeeRate = initialFeeConfig.baseMakerFeeRate;
+export const takerFeeRate = initialFeeConfig.baseTakerFeeRate;
 export const maxFeeRate = Money.max(makerFeeRate, takerFeeRate);
 
 type SettleParticipantInput = {
@@ -179,7 +180,13 @@ export function settleFills(orderbook: Orderbook, fills: MatchFill[]) {
 	for (const fill of fills) {
 		const price = new Money(fill.price);
 		const qty = new Money(fill.qty);
+		const fillTimestamp = Number.isFinite(fill.timestamp)
+			? fill.timestamp
+			: Date.now();
 		const makerSide: 'buy' | 'sell' = fill.takerSide === 'buy' ? 'sell' : 'buy';
+
+		const makerFeesInfo = getUserFeeRates(fill.makerId, fillTimestamp);
+		const takerFeesInfo = getUserFeeRates(fill.takerId, fillTimestamp);
 
 		const makerResult = settleParticipantFills({
 			userId: fill.makerId,
@@ -191,7 +198,7 @@ export function settleFills(orderbook: Orderbook, fills: MatchFill[]) {
 			leverage: new Money(fill.makerLeverage),
 			reservedOrderMargin: new Money(fill.makerReservedMargin),
 			reservedOrderFee: new Money(fill.makerReservedFee ?? '0'),
-			feeRate: makerFeeRate,
+			feeRate: makerFeesInfo.makerFeeRate,
 		});
 		const takerResult = settleParticipantFills({
 			userId: fill.takerId,
@@ -203,11 +210,22 @@ export function settleFills(orderbook: Orderbook, fills: MatchFill[]) {
 			leverage: new Money(fill.takerLeverage),
 			reservedOrderMargin: new Money(fill.takerReservedMargin),
 			reservedOrderFee: new Money(fill.takerReservedFee ?? '0'),
-			feeRate: takerFeeRate,
+			feeRate: takerFeesInfo.takerFeeRate,
 		});
+
+		recordCollectedTradingFee(fill.marketId, 'maker', makerResult.fee);
+		recordCollectedTradingFee(fill.marketId, 'taker', takerResult.fee);
+
+		const fillNotional = price.times(qty);
+		recordUserTradeVolume(fill.makerId, fillNotional, fillTimestamp);
+		recordUserTradeVolume(fill.takerId, fillNotional, fillTimestamp);
 
 		fill.makerFee = makerResult.fee.toFixed();
 		fill.takerFee = takerResult.fee.toFixed();
+		fill.makerFeeRate = makerFeesInfo.makerFeeRate.toFixed();
+		fill.takerFeeRate = takerFeesInfo.takerFeeRate.toFixed();
+		fill.makerTier = makerFeesInfo.tier.name;
+		fill.takerTier = takerFeesInfo.tier.name;
 
 		fill.makerRealizedPnl = makerResult.realizedPnl.toFixed();
 		fill.takerRealizedPnl = takerResult.realizedPnl.toFixed();

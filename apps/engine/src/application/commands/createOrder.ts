@@ -5,7 +5,8 @@ import { rejectOrder } from '../../utils/rejectOrder';
 import type { MatchFill, OpenOrder } from '../../domain/order.types';
 import { balances, orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
-import { maxFeeRate, settleFills } from '../../domain/settlements';
+import { settleFills } from '../../domain/settlements';
+import { getUserFeeRates } from '../../domain/fees';
 import { getLimitOrderReservePlan } from '../../domain/matching/marginPlanning';
 import { matchLimitOrder } from '../../domain/matching/limitMatching';
 import { matchMarketOrder } from '../../domain/matching/marketMatching';
@@ -90,6 +91,11 @@ export async function handleCreateOrder(
 
 			const normalizedLimitPrice = new Money(message.price);
 			const normalizedQty = new Money(message.qty);
+			const userFeeRates = getUserFeeRates(message.userId);
+			const reserveFeeRate =
+				message.time_in_force === 'gtc'
+					? userFeeRates.restingOrderReserveFeeRate
+					: userFeeRates.maxFeeRate;
 
 			const { openLegQty, extraMargin, extraFee } = getLimitOrderReservePlan(
 				orderbook,
@@ -98,7 +104,8 @@ export async function handleCreateOrder(
 				normalizedLimitPrice.toFixed(),
 				normalizedQty.toFixed(),
 				message.leverage,
-				maxFeeRate,
+				reserveFeeRate,
+				userFeeRates.takerFeeRate,
 			);
 
 			// reserve upfront margin + fee for the opening portion (closing releases existing margin)
@@ -111,7 +118,7 @@ export async function handleCreateOrder(
 			const initialFeeReserve = openLegQty.gt(0)
 				? normalizedLimitPrice
 						.times(openLegQty)
-						.times(maxFeeRate)
+						.times(reserveFeeRate)
 						.toDecimalPlaces(20, Money.ROUND_UP)
 				: new Money(0);
 
@@ -254,6 +261,7 @@ export async function handleCreateOrder(
 				leverage: message.leverage,
 			};
 
+			const userFeeRates = getUserFeeRates(message.userId);
 			console.log('Started orders matchmaking');
 
 			const result: {
@@ -271,6 +279,7 @@ export async function handleCreateOrder(
 				balance,
 				message.leverage,
 				message.time_in_force,
+				userFeeRates.takerFeeRate,
 			);
 			if ('error' in result && result.error) {
 				if (!isReplay) {

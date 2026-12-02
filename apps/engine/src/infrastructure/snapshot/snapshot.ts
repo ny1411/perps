@@ -3,16 +3,20 @@ import { writeFile, readFile, readdir, mkdir } from 'fs/promises';
 import type {
 	Ask,
 	Bid,
+	FeeVaultState,
 	MatchFill,
 	Orderbook,
 	Position,
+	UserVolumeState,
 } from '../../domain/order.types';
 import {
 	balances,
 	fillsByMarket,
 	orderbooks,
 	positions,
+	userVolumes,
 } from '../../domain/orderbook';
+import { getFeeVaultSnapshot, restoreFeeVaultState } from '../../domain/fees';
 import {
 	DEFAULT_IMPACT_MARGIN_NOTIONAL,
 	DEFAULT_MAX_LEVERAGE,
@@ -36,6 +40,8 @@ type EngineSnapshot = {
 	balances: [string, { available: string; locked: string }][];
 	positions: [string, Position][];
 	fillsByMarket: [string, MatchFill[]][];
+	userVolumes?: [string, UserVolumeState][];
+	feeVault?: FeeVaultState;
 };
 
 async function saveSnapshotToJSONFile(data: EngineSnapshot) {
@@ -82,6 +88,12 @@ export async function saveToSnapshots() {
 			throw new Error('EngineSnapshot details not available');
 		}
 
+		const {
+			fundingFeeRate: _fundingFeeRate,
+			liquidationFeeRate: _liquidationFeeRate,
+			...feeVaultData
+		} = getFeeVaultSnapshot();
+
 		let snapshot: EngineSnapshot = {
 			version: snapshotVersion,
 			timestamp: Date.now().toString(),
@@ -103,6 +115,14 @@ export async function saveToSnapshots() {
 				marketId,
 				fills.map((fill) => ({ ...fill })),
 			]),
+			userVolumes: [...userVolumes.entries()].map(([userId, state]) => [
+				userId,
+				{
+					latestTimestampMs: state.latestTimestampMs,
+					entries: state.entries.map((entry) => ({ ...entry })),
+				},
+			]),
+			feeVault: feeVaultData,
 		};
 
 		await saveSnapshotToJSONFile(snapshot);
@@ -189,6 +209,18 @@ export async function restoreFromSnapshot() {
 				fills.map((fill) => ({ ...fill })),
 			);
 		}
+
+		userVolumes.clear();
+		for (const [userId, state] of snapshotData.userVolumes ?? []) {
+			userVolumes.set(userId, {
+				latestTimestampMs: state.latestTimestampMs,
+				entries: Array.isArray(state.entries)
+					? state.entries.map((entry) => ({ ...entry }))
+					: [],
+			});
+		}
+
+		restoreFeeVaultState(snapshotData.feeVault);
 
 		setLastProcessedId(snapshotData.lastProcessedId);
 

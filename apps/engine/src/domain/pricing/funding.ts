@@ -1,4 +1,5 @@
 import { Money } from '../../utils/money';
+import { getFeeConfig } from '../fees';
 import { getSortedPrices } from '../matching/bookHelpers';
 import type { Bid, Orderbook, Position } from '../order.types';
 import { balances, positions } from '../orderbook';
@@ -23,6 +24,7 @@ export type FundingSettlementResult = {
 	totalPaid: string;
 	totalShortfall: string;
 	insuranceCovered: string;
+	fundingFee: string;
 	totalCredited: string;
 	settledPositions: number;
 };
@@ -234,6 +236,7 @@ export function settleMarketFunding(
 			totalPaid: '0',
 			totalShortfall: '0',
 			insuranceCovered: '0',
+			fundingFee: '0',
 			totalCredited: '0',
 			settledPositions: marketPositions.length,
 		};
@@ -361,9 +364,16 @@ export function settleMarketFunding(
 		(acc, item) => acc.plus(item.receivable),
 		new Money(0),
 	);
-	const availablePool = totalCollected.plus(totalInsuranceCovered);
+	const fundingFeeRate = getFeeConfig().fundingFeeRate;
+	// Standard P2P funding settlement: fundingFeeRate is 0% (no fee cut deducted from funding transfers).
+	const fundingFee = fundingFeeRate.gt(0)
+		? totalCollected.times(fundingFeeRate).toDecimalPlaces(20, Money.ROUND_DOWN)
+		: new Money(0);
+	const availablePool = totalCollected
+		.minus(fundingFee)
+		.plus(totalInsuranceCovered);
 	const scaleReceivers =
-		totalShortfall.gt(0) &&
+		(totalShortfall.gt(0) || fundingFee.gt(0)) &&
 		totalReceivable.gt(0) &&
 		availablePool.lt(totalReceivable);
 
@@ -398,6 +408,7 @@ export function settleMarketFunding(
 		totalPaid: totalCollected.toFixed(),
 		totalShortfall: totalShortfall.toFixed(),
 		insuranceCovered: totalInsuranceCovered.toFixed(),
+		fundingFee: fundingFee.toFixed(),
 		totalCredited: totalCredited.toFixed(),
 		settledPositions: marketPositions.length,
 	};

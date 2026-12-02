@@ -18,6 +18,7 @@ export function getMarketExecutableQty(
 	availableBalance: string,
 	leverage: string,
 	incomingUserId?: string,
+	takerFeeRate?: Money,
 ) {
 	const priceBound = getMarketPriceBound(orderbook, side);
 	if (!priceBound) return new Money(0);
@@ -53,6 +54,7 @@ export function getMarketExecutableQty(
 				availableMargin,
 				price,
 				leverage,
+				takerFeeRate,
 			);
 			if (!allocation) return executableQty;
 
@@ -94,6 +96,7 @@ export async function matchMarketOrder(
 	userBalance: { available: string; locked: string },
 	leverage: string,
 	timeInForce: 'ioc' | 'fok',
+	takerFeeRate?: Money,
 ) {
 	if (
 		timeInForce === 'fok' &&
@@ -103,6 +106,7 @@ export async function matchMarketOrder(
 			userBalance.available,
 			leverage,
 			incoming.userId,
+			takerFeeRate,
 		).lt(incoming.qty)
 	) {
 		return {
@@ -168,6 +172,7 @@ export async function matchMarketOrder(
 			remainingAvailable,
 			price,
 			leverage,
+			takerFeeRate,
 		);
 		if (!allocation) break;
 

@@ -1,7 +1,7 @@
 import { Money } from '../../utils/money';
 import type { Orderbook } from '../order.types';
 import { getPositionKey, positions } from '../orderbook';
-import { takerFeeRate } from '../settlements';
+import { getFeeConfig } from '../fees';
 import { resolveEffectiveMarkPrice } from '../pricing/markPrice';
 import { getRestingOrderQtyForUser, getSortedPrices } from './bookHelpers';
 
@@ -12,10 +12,15 @@ export type OppositePositionState = {
 	side: 'long' | 'short';
 };
 
+function getDefaultTakerFeeRate(): Money {
+	return getFeeConfig().baseTakerFeeRate;
+}
+
 function getMaxAffordableOpenQty(
 	availableMargin: Money,
 	price: string,
 	leverage: string,
+	takerFeeRate: Money,
 ): Money {
 	if (!availableMargin.gt(0)) return new Money(0);
 	const unitOpenCost = new Money(price)
@@ -27,7 +32,12 @@ function getMaxAffordableOpenQty(
 		.toDecimalPlaces(20, Money.ROUND_DOWN);
 }
 
-function getOpenOrderCost(price: string, qty: Money, leverage: string) {
+function getOpenOrderCost(
+	price: string,
+	qty: Money,
+	leverage: string,
+	takerFeeRate: Money,
+) {
 	const margin = new Money(price)
 		.times(qty)
 		.div(leverage)
@@ -82,6 +92,7 @@ export function getLimitOrderReservePlan(
 	qty: string,
 	leverage: string,
 	maxFeeRate: Money,
+	takerFeeRate: Money = getDefaultTakerFeeRate(),
 ): {
 	closeLegQty: Money;
 	openLegQty: Money;
@@ -222,6 +233,7 @@ export function computeMarketFillAllocation(
 	remainingAvailable: Money,
 	price: string,
 	leverage: string,
+	takerFeeRate: Money = getDefaultTakerFeeRate(),
 ) {
 	const usedClose = Money.min(
 		targetQty,
@@ -253,12 +265,18 @@ export function computeMarketFillAllocation(
 	const remainingTargetForOpen = Money.min(targetQty, makerRemaining).minus(
 		usedClose,
 	);
-	const openCap = getMaxAffordableOpenQty(availableForOpen, price, leverage);
+	const openCap = getMaxAffordableOpenQty(
+		availableForOpen,
+		price,
+		leverage,
+		takerFeeRate,
+	);
 	let usedOpen = Money.min(remainingTargetForOpen, openCap);
 	let { margin: fillMargin, total: fillOpenCost } = getOpenOrderCost(
 		price,
 		usedOpen,
 		leverage,
+		takerFeeRate,
 	);
 
 	if (fillOpenCost.gt(availableForOpen)) {
