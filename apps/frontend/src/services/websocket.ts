@@ -133,13 +133,23 @@ export class MarketDataClient {
       : 0;
 
     if (this.onOrderbookCallback) {
+      const parseOptionalNumber = (value: unknown): number | null => {
+        if (value == null || value === '') return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      };
+
       this.onOrderbookCallback({
         marketId: data.marketId || this.currentMarket,
         bids: bidsArr,
         asks: asksArr,
         spread: spread,
         spreadPercent: topAsk ? (spread / topAsk) * 100 : 0,
-        markPrice: data.markPrice == null ? null : Number(data.markPrice),
+        markPrice: parseOptionalNumber(data.markPrice),
+        indexPrice: parseOptionalNumber(data.indexPrice),
+        fundingRate: parseOptionalNumber(data.fundingRate),
+        nextFundingTime: parseOptionalNumber(data.nextFundingTime),
+        maxLeverage: parseOptionalNumber(data.maxLeverage),
         lastTradedPrice: Number(data.lastTradedPrice) || 0,
       });
     }

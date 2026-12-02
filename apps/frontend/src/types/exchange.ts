@@ -45,10 +45,29 @@ export function marketCatalogItemToInfo(item: MarketCatalogItem): MarketInfo {
     fundingRate: 0,
     fundingCountdown: '--:--',
     openInterest: 0,
-    maxLeverage: 20,
+    maxLeverage: 50,
     stepSize: 0.01,
     tickSize: 0.01,
   };
+}
+
+export function formatFundingCountdown(
+  nextFundingTimeMs: number | null | undefined,
+  nowMs = Date.now(),
+): string {
+  if (nextFundingTimeMs == null || !Number.isFinite(nextFundingTimeMs)) {
+    return '--:--';
+  }
+  const totalSeconds = Math.max(0, Math.floor((nextFundingTimeMs - nowMs) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  if (hours > 0) {
+    return `${String(hours).padStart(2, '0')}:${mm}:${ss}`;
+  }
+  return `${mm}:${ss}`;
 }
 
 export function mergeMarketCatalog(
@@ -74,6 +93,10 @@ export interface OrderbookSnapshot {
   spread: number;
   spreadPercent: number;
   markPrice: number | null;
+  indexPrice?: number | null;
+  fundingRate?: number | null;
+  nextFundingTime?: number | null;
+  maxLeverage?: number | null;
   lastTradedPrice: number;
 }
 

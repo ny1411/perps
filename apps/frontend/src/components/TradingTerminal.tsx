@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MarketInfo, OrderbookSnapshot, Trade, Position, OpenOrder, UserBalance, UserSession, mergeMarketCatalog } from '../types/exchange';
+import { MarketInfo, OrderbookSnapshot, Trade, Position, OpenOrder, UserBalance, UserSession, formatFundingCountdown, mergeMarketCatalog } from '../types/exchange';
 import { MarketDataClient } from '../services/websocket';
 import { Header } from './Header';
 import { Chart } from './Chart';
@@ -189,15 +189,25 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
 
     client.onOrderbook((data) => {
       setOrderbook(data);
-      if (data.markPrice) {
-        // Update current market mark price
-        setCurrentMarket((prev) => {
-          if (prev.id === data.marketId) {
-            return { ...prev, markPrice: data.markPrice! };
-          }
-          return prev;
-        });
 
+      const applySnapshotToMarket = (market: MarketInfo): MarketInfo => {
+        if (market.id !== data.marketId) return market;
+        return {
+          ...market,
+          markPrice: data.markPrice ?? market.markPrice,
+          indexPrice: data.indexPrice ?? market.indexPrice,
+          fundingRate: data.fundingRate ?? market.fundingRate,
+          fundingCountdown: data.nextFundingTime != null
+            ? formatFundingCountdown(data.nextFundingTime)
+            : market.fundingCountdown,
+          maxLeverage: data.maxLeverage ?? market.maxLeverage,
+        };
+      };
+
+      setCurrentMarket(applySnapshotToMarket);
+      setMarkets((prev) => prev.map(applySnapshotToMarket));
+
+      if (data.markPrice) {
         // Update active positions PnL
         setPositions((prev) =>
           prev.map((pos) => {
