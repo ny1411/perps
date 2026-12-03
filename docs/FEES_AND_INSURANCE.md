@@ -1,6 +1,6 @@
 # Fee Schedule & Insurance Fund Preparation
 
-This document specifies the exchange fee model implemented across `packages/commons`, `apps/engine`, and `apps/backend`, and describes how deducted fees are accumulated ahead of the Insurance Fund and Liquidation Engine implementations.
+This document specifies the exchange fee model implemented in `packages/commons` and `apps/engine`, and describes how deducted fees are accumulated ahead of the Insurance Fund and Liquidation Engine implementations. (Backend and frontend do not query or expose fees data.)
 
 ---
 
@@ -72,19 +72,9 @@ Both `userVolumes` and `feeVault` are persisted in engine snapshots (`apps/engin
 
 ---
 
-## 5. API & WebSocket Visibility
+## 5. Environment Configuration
 
-- **HTTP (`apps/backend`):**
-  - `GET /fees/schedule` — Public endpoint returning the 11-tier volume schedule, `fundingFeeRate` (`"0"`), `liquidationFeeRate` (`"0.01"`), and `liquidationImplemented: false`.
-  - `GET /fees/me` — Authenticated (`token` header) endpoint querying the engine (`get_user_fees`) for the caller's live 30-day volume, current tier, and maker/taker rates.
-- **WebSocket (`client-ws`):**
-  - `user_snapshot` includes `feeTier: { tierId, tierName, volume30d, makerFeeRate, takerFeeRate }`.
-
----
-
-## 6. Environment Configuration
-
-All fee defaults are built in, so services start without extra env configuration. Optional overrides in `apps/engine/.env` (and `apps/backend/.env` for `/fees/schedule`):
+All fee defaults are built in, so services start without extra env configuration. Optional overrides in `apps/engine/.env`:
 
 ```env
 # Tier 1 base rate overrides (optional; defaults match Tier 1: 0.00020 / 0.00050)

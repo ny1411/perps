@@ -22,7 +22,7 @@ bun run index.ts
 4. Schedules `saveToSnapshots()` every `10` minutes and runs three concurrent loops:
    - `readFromEngineQueue()`: blocks on `engine` (`xReadGroup`, `COUNT: 1`), dispatches `processEngineMessage`, calls `xAck`, updates `lastProcessedId`.
    - `sendMarketDataToClientWebSocket()`: every `1s`, pushes `orderbook_snapshot` for every market to `client-ws`.
-   - `sendBalanceDataToClientWebSocket()`: every `1s`, pushes `user_snapshot` (`availableBalance`, `lockedBalance`, `positions`, `feeTier`) for every user to `client-ws`.
+   - `sendBalanceDataToClientWebSocket()`: every `1s`, pushes `user_snapshot` (`availableBalance`, `lockedBalance`, `positions`) for every user to `client-ws`.
 
 ## Fee Schedule & Vault (`src/domain/fees.ts`, `src/domain/settlements.ts`)
 
@@ -39,9 +39,8 @@ bun run index.ts
   - `limit`: validates positive decimal `price`, `qty`, `1 <= leverage <= 50`, `time_in_force` (`gtc` | `ioc` | `fok`); reserves `price * qty / leverage` from `available` to `locked`; matches via `matchLimitOrder` (price-time FIFO); refunds unfilled `ioc` margin; rests unfilled `gtc` remainder.
   - `market`: requires `available > 0`, `1 <= leverage <= 50`, `time_in_force` (`ioc` | `fok`); matches via `matchMarketOrder` within `±2.5%` of authoritative `orderbook.markPrice` (falling back to `indexPrice` if `markPrice` is `null`), locking `price * fillQty / leverage` per fill.
 - `cancel_order`: removes resting order by `orderId` + `userId` and returns proportional `initialMargin` and `remainingFeeReserve` to `available`.
-- `get_user_fees`: returns user's rolling 30-day volume, resolved tier rates (`feeProfile`), and `feeVault` totals.
 
 ## Current Engine Gaps
 
-- **No complete liquidation / insurance fund or DB fill persistence:** `requestPositionLiquidation` and `requestInsuranceFundCoverage` are defined extension hooks for funding shortfalls; maintenance margin checks, full position liquidations (planned `1.0%` liquidation fee), insurance fund reserves backed by `feeVault`, and persisted Postgres fills are not yet implemented.
+- **No complete liquidation / insurance fund:** `requestPositionLiquidation` and `requestInsuranceFundCoverage` are defined extension hooks for funding shortfalls; maintenance margin checks, full position liquidations (planned `1.0%` liquidation fee), and insurance fund reserves backed by `feeVault` are not yet implemented. (Orders, fills, positions, 30d user volumes, and `feeVault` are stored in engine memory and persisted in snapshots rather than Postgres.)
 - **Known baseline bugs:** Limit `fok` rejection leaks locked `initialMargin` and replies `accepted`; `matchLimitOrder`/`matchMarketOrder` swap `'Closed'` and `'Filled'` statuses; `marketMatchMaker` crashes if either book side is empty; `cancelOrder` omits `await` on `removeOrder` and doesn't decrement `offer.availableQty`; `replayFromLastProcessedId` doesn't advance its local `lastProcessedId` inside the `while (true)` pagination loop.

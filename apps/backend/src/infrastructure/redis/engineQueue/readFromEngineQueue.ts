@@ -1,23 +1,15 @@
 import { prisma } from 'db';
-import type {
-	EnginePosition,
-	EngineReply,
-	FeeVaultSnapshot,
-	Result,
-	UserFeeProfile,
-} from 'commons';
+import type { EnginePosition, EngineReply, Result } from 'commons';
 import { BACKEND_CONSUMER_GROUP_ID, subscriber } from './redisClient';
 import { deletePendingReply, getPendingReply } from '../pendingReply';
 
 type EngineWireReply = Omit<
 	EngineReply,
-	'result' | 'balanceUpdates' | 'positions' | 'feeProfile' | 'feeVault'
+	'result' | 'balanceUpdates' | 'positions'
 > & {
 	result?: string;
 	balanceUpdates?: string;
 	positions?: string;
-	feeProfile?: string;
-	feeVault?: string;
 };
 
 async function readFromEngineQueue() {
@@ -63,12 +55,6 @@ async function readFromEngineQueue() {
 					: undefined,
 				positions: rawMessage.positions
 					? (JSON.parse(rawMessage.positions) as EnginePosition[])
-					: undefined,
-				feeProfile: rawMessage.feeProfile
-					? (JSON.parse(rawMessage.feeProfile) as UserFeeProfile)
-					: undefined,
-				feeVault: rawMessage.feeVault
-					? (JSON.parse(rawMessage.feeVault) as FeeVaultSnapshot)
 					: undefined,
 			};
 

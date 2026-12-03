@@ -1,4 +1,3 @@
-import { getUserFeeProfile } from '../domain/fees';
 import { balances } from '../domain/orderbook';
 import { getOpenPositionsByUser } from '../domain/positions';
 import { publisher } from '../infrastructure/redis/client';
@@ -14,7 +13,6 @@ export async function processClientWebSocketBalanceMessage() {
 				availableBalance: balance.available,
 				lockedBalance: balance.locked,
 				positions: positionsByUser.get(userId) ?? [],
-				feeTier: getUserFeeProfile(userId),
 			};
 
 			await publisher.xAdd('client-ws', '*', {

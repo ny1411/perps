@@ -16,7 +16,7 @@ bun run dev    # bun run src/index.ts (port 3000)
 
 ## Architecture & Flow
 
-- `src/app.ts`: Express app (`express.json()`, `requireJsonObjectBody` on `POST`/`PUT`/`PATCH`/`DELETE`), mounts `/auth`, `/orders`, `/admin`, `/positions`, `/fees`.
+- `src/app.ts`: Express app (`express.json()`, `requireJsonObjectBody` on `POST`/`PUT`/`PATCH`/`DELETE`), mounts `/auth`, `/orders`, `/admin`, `/positions`.
 - `src/middleware/authMiddleware.ts`: verifies JWT in `req.headers.token` (`PUBLIC_JWT_SECRET`) → `req.userId`.
 - `src/infrastructure/redis/engineQueue/`: `sendToEngineQueue` adds `{ loopbackId, ...command }` to stream `engine` and waits up to `10000`ms for a matching `loopbackId` on stream `to-backend` (consumer group `backend-<random>`).
 - `src/utils/userQueue.ts`: `runForUser(userId, task)` serializes per-user `/onramp` requests.
@@ -34,8 +34,6 @@ bun run dev    # bun run src/index.ts (port 3000)
 | `POST /admin/market` | `ADMIN_SECRET` (`token`) | Validates `slug`, `symbol`, `imageUrl`, and paired `feeds` (`exchange`, `weight`, `httpsURL`, `wssURL`, weights summing to `100`), saves `Market` + `MarketFeed`, dispatches `create_market`. |
 | `POST /admin/market/:marketId/retry` | `ADMIN_SECRET` (`token`) | Re-dispatches `create_market` for an existing `Market`. |
 | `POST /admin/markets/launch` | `ADMIN_SECRET` (`token`) | Dispatches `create_market` and sends `onramp` for every Postgres `User.balance`. |
-| `GET /fees/schedule` | None | Returns the 11-tier volume fee schedule, `0%` funding fee rate, and `1.0%` planned liquidation fee rate. |
-| `GET /fees/me` | JWT (`token`) | Queries engine (`get_user_fees`) for the user's 30-day volume and current maker/taker fee tier. |
 
 ## Unimplemented Stubs
 

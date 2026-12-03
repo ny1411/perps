@@ -1,5 +1,4 @@
 import type { MarketFeedConfig } from './exchangeRegistry';
-import type { FeeVaultSnapshot, UserFeeProfile } from './fees';
 
 export {
 	EXCHANGE_REGISTRY,
@@ -83,10 +82,6 @@ export type ToEngine =
 			messageType: 'get_positions';
 			userId: string;
 			marketId?: string;
-	  }
-	| {
-			messageType: 'get_user_fees';
-			userId: string;
 	  };
 
 export type CreateOrderCommand = CreateOrder;
@@ -145,8 +140,6 @@ export type EngineReply = {
 	result?: Result;
 	balanceUpdates?: Record<string, string>;
 	positions?: EnginePosition[];
-	feeProfile?: UserFeeProfile;
-	feeVault?: FeeVaultSnapshot;
 };
 
 // serialize & deserialize a ToEngine stream command into safe Redis flat string

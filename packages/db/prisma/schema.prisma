@@ -12,24 +12,6 @@ datasource db {
   provider = "postgresql"
 }
 
-// enums
-enum OrderType {
-  Market
-  Limit
-}
-
-enum Side {
-  Bid
-  Ask
-}
-
-enum OrderStatus {
-  Open
-  Filled
-  PartiallyFilled
-  Closed
-}
-
 // models
 model User {
   id       String @id @default(uuid())
@@ -40,11 +22,6 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
-
-  // relationships
-  orders      Order[]
-  maker_fills Fill[]  @relation("maker_user")
-  taker_fills Fill[]  @relation("taker_user")
 }
 
 model Market {
@@ -72,48 +49,4 @@ model MarketFeed {
   market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
 
   @@unique([marketId, exchange])
-}
-
-model Order {
-  id            String      @id @default(uuid())
-  userId        String
-  marketId      String
-  orderType     OrderType
-  side          Side
-  price         String?
-  slippage      Int?
-  qty           String
-  filledQty     String
-  initialMargin String
-  status        OrderStatus
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt()
-
-  // relationships
-  user User @relation(fields: [userId], references: [id])
-
-  maker_fills Fill[] @relation("maker")
-  taker_fills Fill[] @relation("taker")
-}
-
-model Fill {
-  id             String @id @default(uuid())
-  maker_id       String
-  taker_id       String
-  maker_order_id String
-  taker_order_id String
-  qty            String
-  price          String
-  market_id      String
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt()
-
-  // relationships
-  maker_user User @relation("maker_user", fields: [maker_id], references: [id])
-  taker_user User @relation("taker_user", fields: [taker_id], references: [id])
-
-  maker_order Order @relation("maker", fields: [maker_order_id], references: [id])
-  taker_order Order @relation("taker", fields: [taker_order_id], references: [id])
 }
