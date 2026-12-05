@@ -1,3 +1,7 @@
+import type {
+	InsuranceFundSnapshot,
+	LiquidationRecord,
+} from './fees';
 import type { MarketFeedConfig } from './exchangeRegistry';
 
 export {
@@ -15,15 +19,19 @@ export {
 export {
 	DEFAULT_FEE_TIERS,
 	DEFAULT_FUNDING_FEE_RATE,
+	DEFAULT_INSURANCE_ADL_THRESHOLD_RATIO,
 	DEFAULT_LIQUIDATION_FEE_RATE,
 	VOLUME_WINDOW_DAYS,
 	VOLUME_WINDOW_MS,
 	compareNonNegativeDecimals,
 	resolveFeeTierForVolume,
+	type AdlMatchRecord,
 	type FeeScheduleResponse,
 	type FeeTierConfig,
 	type FeeTierId,
 	type FeeVaultSnapshot,
+	type InsuranceFundSnapshot,
+	type LiquidationRecord,
 	type MarketFeeTotals,
 	type UserFeeProfile,
 } from './fees';
@@ -82,6 +90,15 @@ export type ToEngine =
 			messageType: 'get_positions';
 			userId: string;
 			marketId?: string;
+	  }
+	| {
+			messageType: 'get_insurance_fund';
+	  }
+	| {
+			messageType: 'get_liquidations';
+			marketId?: string;
+			userId?: string;
+			limit?: number;
 	  };
 
 export type CreateOrderCommand = CreateOrder;
@@ -140,6 +157,8 @@ export type EngineReply = {
 	result?: Result;
 	balanceUpdates?: Record<string, string>;
 	positions?: EnginePosition[];
+	insuranceFund?: InsuranceFundSnapshot;
+	liquidations?: LiquidationRecord[];
 };
 
 // serialize & deserialize a ToEngine stream command into safe Redis flat string
@@ -191,6 +210,18 @@ export function deserializeEngineMessage(
 				: {}),
 			...(raw.fundingRate !== undefined
 				? { fundingRate: raw.fundingRate }
+				: {}),
+		};
+	}
+
+	if (raw.messageType === 'get_liquidations') {
+		return {
+			loopbackId: raw.loopbackId ?? '',
+			messageType: 'get_liquidations',
+			...(raw.marketId ? { marketId: raw.marketId } : {}),
+			...(raw.userId ? { userId: raw.userId } : {}),
+			...(raw.limit !== undefined && Number.isFinite(Number(raw.limit))
+				? { limit: Number(raw.limit) }
 				: {}),
 		};
 	}

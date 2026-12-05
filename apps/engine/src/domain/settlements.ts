@@ -10,6 +10,7 @@ import {
 	recordCollectedTradingFee,
 	recordUserTradeVolume,
 } from './fees';
+import { debitBadDebtFromInsuranceFund } from './risk/insuranceFund';
 import { Money } from '../utils/money';
 import type { MatchFill, Orderbook, Position } from './order.types';
 
@@ -29,9 +30,11 @@ type SettleParticipantInput = {
 	reservedOrderMargin: Money;
 	reservedOrderFee: Money;
 	feeRate: Money;
+	timestampMs: number;
+	isReplay?: boolean;
 };
 
-function settleParticipantFills({
+export function settleParticipantFills({
 	userId,
 	marketId,
 	symbol,
@@ -42,6 +45,8 @@ function settleParticipantFills({
 	reservedOrderMargin,
 	reservedOrderFee,
 	feeRate,
+	timestampMs,
+	isReplay,
 }: SettleParticipantInput): { realizedPnl: Money; fee: Money } {
 	const balance = balances.get(userId);
 	if (!balance) throw new Error(`Missing balance for ${userId}`);
@@ -77,14 +82,20 @@ function settleParticipantFills({
 			? remainingReservedMargin
 			: remainingReservedMargin.times(closeQty).div(remainingQty);
 
+		// Strict isolated margin cap: isolated close losses cannot drain balance.available beyond position.margin.
+		const rawCloseProceeds = releasedPositionMargin.plus(pnl);
+		const cappedCloseProceeds = Money.max(new Money(0), rawCloseProceeds);
+		if (rawCloseProceeds.lt(0)) {
+			debitBadDebtFromInsuranceFund(rawCloseProceeds.neg());
+		}
+
 		balance.locked = new Money(balance.locked)
 			.minus(releasedPositionMargin)
 			.minus(closeMargin)
 			.toFixed();
 		balance.available = new Money(balance.available)
-			.plus(releasedPositionMargin)
+			.plus(cappedCloseProceeds)
 			.plus(closeMargin)
-			.plus(pnl)
 			.toFixed();
 
 		totalRealizedPnl = totalRealizedPnl.plus(pnl);
@@ -158,19 +169,25 @@ function settleParticipantFills({
 	}
 
 	// release pre-reserved order fee from locked and charge actual fee
-	const fee = price
+	const targetFee = price
 		.times(qty)
 		.times(feeRate)
 		.toDecimalPlaces(20, Money.ROUND_DOWN);
+	const availableWithReserve = new Money(balance.available).plus(reservedOrderFee);
+	const fee =
+		!remainingQty.gt(0) && availableWithReserve.lt(targetFee)
+			? Money.max(new Money(0), availableWithReserve)
+			: targetFee;
 	balance.locked = new Money(balance.locked).minus(reservedOrderFee).toFixed();
-	balance.available = new Money(balance.available)
-		.plus(reservedOrderFee)
-		.minus(fee)
-		.toFixed();
+	balance.available = availableWithReserve.minus(fee).toFixed();
 	return { realizedPnl: totalRealizedPnl, fee };
 }
 
-export function settleFills(orderbook: Orderbook, fills: MatchFill[]) {
+export function settleFills(
+	orderbook: Orderbook,
+	fills: MatchFill[],
+	options?: { isReplay?: boolean },
+) {
 	if (fills.length === 0)
 		return { balanceUpdates: {} as Record<string, string> };
 
@@ -199,6 +216,8 @@ export function settleFills(orderbook: Orderbook, fills: MatchFill[]) {
 			reservedOrderMargin: new Money(fill.makerReservedMargin),
 			reservedOrderFee: new Money(fill.makerReservedFee ?? '0'),
 			feeRate: makerFeesInfo.makerFeeRate,
+			timestampMs: fillTimestamp,
+			isReplay: options?.isReplay,
 		});
 		const takerResult = settleParticipantFills({
 			userId: fill.takerId,
@@ -211,6 +230,8 @@ export function settleFills(orderbook: Orderbook, fills: MatchFill[]) {
 			reservedOrderMargin: new Money(fill.takerReservedMargin),
 			reservedOrderFee: new Money(fill.takerReservedFee ?? '0'),
 			feeRate: takerFeesInfo.takerFeeRate,
+			timestampMs: fillTimestamp,
+			isReplay: options?.isReplay,
 		});
 
 		recordCollectedTradingFee(fill.marketId, 'maker', makerResult.fee);

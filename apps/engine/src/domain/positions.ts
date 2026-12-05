@@ -1,7 +1,7 @@
 import type { EnginePosition } from 'commons';
 import { Money } from '../utils/money';
 import type { Orderbook, Position } from './order.types';
-import { orderbooks, positions } from './orderbook';
+import { INSURANCE_FUND_USER_ID, orderbooks, positions } from './orderbook';
 
 function buildOrderbooksByMarket(): Map<string, Orderbook> {
 	const map = new Map<string, Orderbook>();
@@ -56,6 +56,7 @@ export function getOpenPositionsByUser(): Map<string, EnginePosition[]> {
 	const byUser = new Map<string, EnginePosition[]>();
 
 	for (const position of positions.values()) {
+		if (position.userId === INSURANCE_FUND_USER_ID) continue;
 		const view = toEnginePosition(position, booksByMarket);
 		const list = byUser.get(position.userId);
 		if (list) {
@@ -77,6 +78,7 @@ export function getUserOpenPositions(
 	const result: EnginePosition[] = [];
 
 	for (const position of positions.values()) {
+		if (position.userId === INSURANCE_FUND_USER_ID) continue;
 		if (position.userId !== userId) continue;
 		if (marketId && position.marketId !== marketId) continue;
 		result.push(toEnginePosition(position, booksByMarket));

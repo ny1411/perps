@@ -2,36 +2,56 @@ import type { ToEngine } from 'commons';
 
 import { Money } from '../../utils/money';
 import { rejectOrder } from '../../utils/rejectOrder';
-import type { MatchFill, OpenOrder } from '../../domain/order.types';
-import { balances, orderbooks } from '../../domain/orderbook';
+import type { MatchFill, OpenOrder, Orderbook } from '../../domain/order.types';
+import {
+	INSURANCE_FUND_USER_ID,
+	balances,
+	orderbooks,
+} from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
+import { publishTradeFills } from '../../infrastructure/redis/clientWebSocketsPublisher';
 import { settleFills } from '../../domain/settlements';
 import { getUserFeeRates } from '../../domain/fees';
 import { getLimitOrderReservePlan } from '../../domain/matching/marginPlanning';
 import { matchLimitOrder } from '../../domain/matching/limitMatching';
 import { matchMarketOrder } from '../../domain/matching/marketMatching';
 import { DEFAULT_MAX_LEVERAGE } from '../../domain/pricing/funding';
-import { getEngineFreezeReason } from '../../domain/pricing/markPrice';
+import {
+	getEngineFreezeReason,
+	resolveEffectiveMarkPrice,
+} from '../../domain/pricing/markPrice';
+import { runMarketRiskEngine } from '../../domain/risk/liquidation';
 
 type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
 	loopbackId: string;
 };
 
-async function publishTrades(fills: MatchFill[]) {
-	for (const fill of fills) {
-		await publisher.xAdd('client-ws', '*', {
-			type: 'trade',
-			data: JSON.stringify({
-				id: fill.id,
-				marketId: fill.marketId,
-				symbol: fill.symbol,
-				price: Number(fill.price),
-				size: Number(fill.qty),
-				side: fill.takerSide,
-				time: new Date(fill.timestamp).toISOString(),
-			}),
-		});
+function runPostFillRiskChecks(
+	orderbook: Orderbook,
+	fills: MatchFill[],
+	balanceUpdates: Record<string, string>,
+	isReplay: boolean,
+): MatchFill[] {
+	if (fills.length === 0) return fills;
+	const markPrice = resolveEffectiveMarkPrice(orderbook);
+	if (!markPrice) return fills;
+
+	const tickMs = fills[fills.length - 1]!.timestamp;
+	const riskResult = runMarketRiskEngine(orderbook, markPrice, tickMs, {
+		isReplay,
+		reason: 'order_fill',
+	});
+
+	for (const userId of riskResult.touchedUsers) {
+		if (userId === INSURANCE_FUND_USER_ID) continue;
+		const b = balances.get(userId);
+		if (!b) continue;
+		balanceUpdates[userId] = new Money(b.available).plus(b.locked).toFixed();
 	}
+
+	return riskResult.bookFills.length > 0
+		? [...fills, ...riskResult.bookFills]
+		: fills;
 }
 
 export async function handleCreateOrder(
@@ -192,7 +212,9 @@ export async function handleCreateOrder(
 				return;
 			}
 
-			const { balanceUpdates } = settleFills(orderbook, result.fills ?? []);
+			const { balanceUpdates } = settleFills(orderbook, result.fills ?? [], {
+				isReplay,
+			});
 
 			if (message.time_in_force === 'ioc') {
 				const remainingReserve = new Money(
@@ -210,8 +232,15 @@ export async function handleCreateOrder(
 				}
 			}
 
+			const allFills = runPostFillRiskChecks(
+				orderbook,
+				result.fills ?? [],
+				balanceUpdates,
+				isReplay,
+			);
+
 			if (!isReplay) {
-				await publishTrades(result.fills ?? []);
+				await publishTradeFills(allFills);
 
 				await publisher.xAdd('to-backend', '*', {
 					loopbackId,
@@ -288,10 +317,18 @@ export async function handleCreateOrder(
 				return;
 			}
 
-			const { balanceUpdates } = settleFills(orderbook, result.fills ?? []);
+			const { balanceUpdates } = settleFills(orderbook, result.fills ?? [], {
+				isReplay,
+			});
+			const allFills = runPostFillRiskChecks(
+				orderbook,
+				result.fills ?? [],
+				balanceUpdates,
+				isReplay,
+			);
 
 			if (!isReplay) {
-				await publishTrades(result.fills ?? []);
+				await publishTradeFills(allFills);
 
 				await publisher.xAdd('to-backend', '*', {
 					loopbackId,

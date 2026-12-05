@@ -163,7 +163,11 @@ export function getLimitOrderReservePlan(
 					.times(usedClose)
 					.times(takerFeeRate)
 					.toDecimalPlaces(20, Money.ROUND_UP);
-				const closeNet = releasedMargin.plus(closePnl).minus(closeFee);
+				const cappedCloseProceeds = Money.max(
+					new Money(0),
+					releasedMargin.plus(closePnl),
+				);
+				const closeNet = cappedCloseProceeds.minus(closeFee);
 				if (closeNet.lt(0)) {
 					extraMargin = extraMargin.plus(closeNet.neg());
 				}
@@ -255,7 +259,11 @@ export function computeMarketFillAllocation(
 			.times(usedClose)
 			.times(takerFeeRate)
 			.toDecimalPlaces(20, Money.ROUND_UP);
-		closeNetImpact = releasedPosMargin.plus(closePnl).minus(closeFee);
+		const cappedCloseProceeds = Money.max(
+			new Money(0),
+			releasedPosMargin.plus(closePnl),
+		);
+		closeNetImpact = cappedCloseProceeds.minus(closeFee);
 	}
 
 	// Deduct closing shortfall/fee before sizing the opening leg; never spend unrealized close profits mid-loop.

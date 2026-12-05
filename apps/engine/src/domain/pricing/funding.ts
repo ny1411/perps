@@ -2,11 +2,15 @@ import { Money } from '../../utils/money';
 import { getFeeConfig } from '../fees';
 import { getSortedPrices } from '../matching/bookHelpers';
 import type { Bid, Orderbook, Position } from '../order.types';
-import { balances, positions } from '../orderbook';
+import { INSURANCE_FUND_USER_ID, balances, positions } from '../orderbook';
 import {
 	requestInsuranceFundCoverage,
 	requestPositionLiquidation,
 } from '../risk/fundingHooks';
+import {
+	creditBankruptcySurplusToInsuranceFund,
+	debitBadDebtFromInsuranceFund,
+} from '../risk/insuranceFund';
 
 export const DEFAULT_MAX_LEVERAGE = 50;
 export const DEFAULT_IMPACT_MARGIN_NOTIONAL = '2000';
@@ -263,6 +267,37 @@ export function settleMarketFunding(
 	let totalInsuranceCovered = new Money(0);
 
 	for (const { position, owed } of payers) {
+		if (position.userId === INSURANCE_FUND_USER_ID) {
+			const currentPosMargin = new Money(position.margin);
+			const fromMargin = Money.min(currentPosMargin, owed);
+			let remainingOwed = owed.minus(fromMargin);
+			if (fromMargin.gt(0)) {
+				const newPosMargin = currentPosMargin.minus(fromMargin);
+				position.margin = newPosMargin.toFixed();
+				if (newPosMargin.gt(0)) {
+					position.leverage = new Money(position.entryPrice)
+						.times(position.qty)
+						.div(newPosMargin)
+						.toFixed();
+				}
+			}
+			let fromInsurance = new Money(0);
+			if (remainingOwed.gt(0)) {
+				const debit = debitBadDebtFromInsuranceFund(remainingOwed);
+				fromInsurance = debit.coveredAmount;
+				remainingOwed = debit.uncoveredAmount;
+				if (remainingOwed.gt(0)) {
+					totalShortfall = totalShortfall.plus(remainingOwed);
+				}
+			}
+			const actualPaid = fromMargin.plus(fromInsurance);
+			totalCollected = totalCollected.plus(actualPaid);
+			position.cumulativeFunding = new Money(position.cumulativeFunding ?? '0')
+				.minus(actualPaid)
+				.toFixed();
+			continue;
+		}
+
 		const balance = balances.get(position.userId);
 		if (!balance) {
 			totalShortfall = totalShortfall.plus(owed);
@@ -290,19 +325,10 @@ export function settleMarketFunding(
 			continue;
 		}
 
-		const available = new Money(balance.available);
-		const positiveAvailable = Money.max(new Money(0), available);
-		const fromAvailable = Money.min(positiveAvailable, owed);
-		let remainingOwed = owed.minus(fromAvailable);
-
-		if (fromAvailable.gt(0)) {
-			balance.available = available.minus(fromAvailable).toFixed();
-		}
-
+		// Isolated margin only: funding obligations debit position.margin only (never balance.available).
 		const currentPosMargin = new Money(position.margin);
-		const fromMargin = remainingOwed.gt(0)
-			? Money.min(currentPosMargin, remainingOwed)
-			: new Money(0);
+		const fromMargin = Money.min(currentPosMargin, owed);
+		const remainingOwed = owed.minus(fromMargin);
 
 		if (fromMargin.gt(0)) {
 			const newPosMargin = currentPosMargin.minus(fromMargin);
@@ -318,14 +344,11 @@ export function settleMarketFunding(
 					.div(newPosMargin)
 					.toFixed();
 			}
-
-			remainingOwed = remainingOwed.minus(fromMargin);
 		}
 
-		const actualPaid = fromAvailable.plus(fromMargin);
-		totalCollected = totalCollected.plus(actualPaid);
+		totalCollected = totalCollected.plus(fromMargin);
 		position.cumulativeFunding = new Money(position.cumulativeFunding ?? '0')
-			.minus(actualPaid)
+			.minus(fromMargin)
 			.toFixed();
 
 		const newPosMargin = new Money(position.margin);
@@ -379,15 +402,28 @@ export function settleMarketFunding(
 
 	let totalCredited = new Money(0);
 	for (const { position, receivable } of receivers) {
-		const balance = balances.get(position.userId);
-		if (!balance) continue;
-
 		const credit = scaleReceivers
 			? receivable
 					.times(availablePool)
 					.div(totalReceivable)
 					.toDecimalPlaces(20, Money.ROUND_DOWN)
 			: receivable;
+
+		if (position.userId === INSURANCE_FUND_USER_ID) {
+			if (credit.gt(0)) {
+				creditBankruptcySurplusToInsuranceFund(credit);
+				position.cumulativeFunding = new Money(
+					position.cumulativeFunding ?? '0',
+				)
+					.plus(credit)
+					.toFixed();
+				totalCredited = totalCredited.plus(credit);
+			}
+			continue;
+		}
+
+		const balance = balances.get(position.userId);
+		if (!balance) continue;
 
 		if (credit.gt(0)) {
 			balance.available = new Money(balance.available).plus(credit).toFixed();

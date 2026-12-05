@@ -1,9 +1,11 @@
+import type { LiquidationRecord } from 'commons';
 import { join } from 'path';
 import { writeFile, readFile, readdir, mkdir } from 'fs/promises';
 import type {
 	Ask,
 	Bid,
 	FeeVaultState,
+	InsuranceFundState,
 	MatchFill,
 	Orderbook,
 	Position,
@@ -12,11 +14,14 @@ import type {
 import {
 	balances,
 	fillsByMarket,
+	insuranceFund,
+	liquidationHistory,
 	orderbooks,
 	positions,
 	userVolumes,
 } from '../../domain/orderbook';
 import { getFeeVaultSnapshot, restoreFeeVaultState } from '../../domain/fees';
+import { restoreInsuranceFundState } from '../../domain/risk/insuranceFund';
 import {
 	DEFAULT_IMPACT_MARGIN_NOTIONAL,
 	DEFAULT_MAX_LEVERAGE,
@@ -42,6 +47,8 @@ type EngineSnapshot = {
 	fillsByMarket: [string, MatchFill[]][];
 	userVolumes?: [string, UserVolumeState][];
 	feeVault?: FeeVaultState;
+	insuranceFund?: InsuranceFundState;
+	liquidationHistory?: LiquidationRecord[];
 };
 
 async function saveSnapshotToJSONFile(data: EngineSnapshot) {
@@ -123,6 +130,11 @@ export async function saveToSnapshots() {
 				},
 			]),
 			feeVault: feeVaultData,
+			insuranceFund: { ...insuranceFund },
+			liquidationHistory: liquidationHistory.map((entry) => ({
+				...entry,
+				adlMatches: entry.adlMatches.map((match) => ({ ...match })),
+			})),
 		};
 
 		await saveSnapshotToJSONFile(snapshot);
@@ -221,6 +233,22 @@ export async function restoreFromSnapshot() {
 		}
 
 		restoreFeeVaultState(snapshotData.feeVault);
+		restoreInsuranceFundState(
+			snapshotData.insuranceFund,
+			snapshotData.feeVault?.totalBalance,
+			snapshotData.feeVault?.totalTradingFees,
+			snapshotData.feeVault?.totalLiquidationFees,
+		);
+		liquidationHistory.splice(
+			0,
+			liquidationHistory.length,
+			...(snapshotData.liquidationHistory ?? []).map((entry) => ({
+				...entry,
+				adlMatches: Array.isArray(entry.adlMatches)
+					? entry.adlMatches.map((match) => ({ ...match }))
+					: [],
+			})),
+		);
 
 		setLastProcessedId(snapshotData.lastProcessedId);
 

@@ -1,9 +1,20 @@
 import type { ToEngine } from 'commons';
 import { isPositiveDecimalString } from '../../domain/matching/bookHelpers';
-import { orderbooks } from '../../domain/orderbook';
+import {
+	INSURANCE_FUND_USER_ID,
+	balances,
+	orderbooks,
+	positions,
+} from '../../domain/orderbook';
 import { applyMarketIndexUpdate } from '../../domain/pricing/markPrice';
+import { runMarketRiskEngine } from '../../domain/risk/liquidation';
+import { publisher } from '../../infrastructure/redis/client';
+import { publishTradeFills } from '../../infrastructure/redis/clientWebSocketsPublisher';
+import { Money } from '../../utils/money';
 
-type UpdateMarket = Extract<ToEngine, { messageType: 'market_update' }>;
+type UpdateMarket = Extract<ToEngine, { messageType: 'market_update' }> & {
+	loopbackId?: string;
+};
 
 export async function handleMarketUpdate(
 	message: UpdateMarket,
@@ -22,6 +33,16 @@ export async function handleMarketUpdate(
 		return;
 	}
 
+	const marketUsersBefore = new Set<string>();
+	for (const pos of positions.values()) {
+		if (
+			pos.marketId === existing.marketId &&
+			pos.userId !== INSURANCE_FUND_USER_ID
+		) {
+			marketUsersBefore.add(pos.userId);
+		}
+	}
+
 	const result = applyMarketIndexUpdate(
 		existing,
 		message.indexPrice,
@@ -32,6 +53,30 @@ export async function handleMarketUpdate(
 		},
 	);
 
+	const parsedTs = Date.parse(message.updatedAt);
+	const tickMs = Number.isFinite(parsedTs)
+		? parsedTs
+		: (existing.lastIndexUpdatedAt ?? Date.now());
+
+	const riskResult = runMarketRiskEngine(existing, result.markPrice, tickMs, {
+		isReplay: options?.isReplay,
+	});
+
+	const touchedUsers = new Set<string>(riskResult.touchedUsers);
+	if (result.fundingSettled) {
+		for (const uid of marketUsersBefore) {
+			touchedUsers.add(uid);
+		}
+	}
+
+	const balanceUpdates: Record<string, string> = {};
+	for (const userId of touchedUsers) {
+		if (userId === INSURANCE_FUND_USER_ID) continue;
+		const b = balances.get(userId);
+		if (!b) continue;
+		balanceUpdates[userId] = new Money(b.available).plus(b.locked).toFixed();
+	}
+
 	if (options?.isReplay !== true) {
 		if (result.fundingSettled) {
 			console.log('Funding boundary settled', result.fundingSettled);
@@ -40,6 +85,18 @@ export async function handleMarketUpdate(
 				marketId: existing.marketId,
 				symbol: existing.symbol,
 				updatedAt: message.updatedAt,
+			});
+		}
+
+		if (riskResult.bookFills.length > 0) {
+			await publishTradeFills(riskResult.bookFills);
+		}
+
+		if (Object.keys(balanceUpdates).length > 0) {
+			await publisher.xAdd('to-backend', '*', {
+				loopbackId: message.loopbackId ?? '',
+				status: 'accepted',
+				balanceUpdates: JSON.stringify(balanceUpdates),
 			});
 		}
 	}

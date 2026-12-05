@@ -15,6 +15,11 @@ import {
 import { Money } from '../utils/money';
 import type { FeeVaultState, UserVolumeEntry, UserVolumeState } from './order.types';
 import { createEmptyFeeVault, feeVault, userVolumes } from './orderbook';
+import {
+	creditLiquidationFeeToInsuranceFund,
+	creditTradingFeeToInsuranceFund,
+	resetInsuranceFundState,
+} from './risk/insuranceFund';
 
 const NON_NEGATIVE_DECIMAL_RE = /^\d+(\.\d+)?$/;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -182,7 +187,7 @@ export function getFeeScheduleResponse(): FeeScheduleResponse {
 		volumeWindowDays: 30,
 		fundingFeeRate: config.fundingFeeRate.toFixed(),
 		liquidationFeeRate: config.liquidationFeeRate.toFixed(),
-		liquidationImplemented: false,
+		liquidationImplemented: true,
 		tiers: config.tiers.map((tier) => ({ ...tier })),
 	};
 }
@@ -384,6 +389,30 @@ export function recordCollectedTradingFee(
 			.plus(amount)
 			.toFixed();
 	}
+
+	creditTradingFeeToInsuranceFund(amount);
+}
+
+export function recordCollectedLiquidationFee(
+	marketId: string,
+	fee: Money | string,
+): void {
+	const amount = fee instanceof Money ? fee : new Money(fee);
+	if (!amount.gt(0)) return;
+
+	feeVault.totalBalance = new Money(feeVault.totalBalance)
+		.plus(amount)
+		.toFixed();
+	feeVault.totalLiquidationFees = new Money(feeVault.totalLiquidationFees)
+		.plus(amount)
+		.toFixed();
+
+	const marketTotals = getOrCreateMarketFeeTotals(marketId);
+	marketTotals.liquidationFees = new Money(marketTotals.liquidationFees)
+		.plus(amount)
+		.toFixed();
+
+	creditLiquidationFeeToInsuranceFund(amount);
 }
 
 export function getFeeVaultSnapshot(): FeeVaultSnapshot {
@@ -434,4 +463,5 @@ export function restoreFeeVaultState(nextVault?: Partial<FeeVaultState>): void {
 export function resetFeeState(): void {
 	userVolumes.clear();
 	restoreFeeVaultState();
+	resetInsuranceFundState();
 }

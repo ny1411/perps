@@ -3,6 +3,54 @@ export const VOLUME_WINDOW_MS = VOLUME_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
 export const DEFAULT_FUNDING_FEE_RATE = '0';
 export const DEFAULT_LIQUIDATION_FEE_RATE = '0.01';
+export const DEFAULT_INSURANCE_ADL_THRESHOLD_RATIO = '0.5';
+
+export type InsuranceFundSnapshot = {
+	balance: string;
+	highWaterMark: string;
+	adlThresholdRatio: string;
+	totalTradingFeeInflows: string;
+	totalLiquidationFees: string;
+	totalBankruptcySurpluses: string;
+	totalBadDebtPaid: string;
+	totalAdlOffset: string;
+	adlTriggerCount: number;
+	liquidationCount: number;
+	vaultPositionCount: number;
+};
+
+export type AdlMatchRecord = {
+	userId: string;
+	side: 'long' | 'short';
+	qty: string;
+	price: string;
+	pnlPercent: string;
+	effectiveLeverage: string;
+	adlRanking: string;
+	realizedPnl: string;
+};
+
+export type LiquidationRecord = {
+	id: string;
+	marketId: string;
+	symbol: string;
+	userId: string;
+	side: 'long' | 'short';
+	qty: string;
+	entryPrice: string;
+	markPrice: string;
+	liquidationPrice: string;
+	bankruptcyPrice: string;
+	bookFilledQty: string;
+	backstopQty: string;
+	adlQty: string;
+	liquidationFee: string;
+	bankruptcySurplus: string;
+	badDebt: string;
+	adlMatches: AdlMatchRecord[];
+	reason: 'mark_price' | 'funding_shortfall' | 'margin_exhausted' | 'order_fill';
+	timestamp: number;
+};
 
 export type FeeTierId =
 	| 'tier_1'

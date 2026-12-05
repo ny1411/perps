@@ -1,4 +1,8 @@
-import type { FeeVaultSnapshot, MarketFeedConfig } from 'commons';
+import type {
+	FeeVaultSnapshot,
+	InsuranceFundSnapshot,
+	MarketFeedConfig,
+} from 'commons';
 
 export type UserVolumeEntry = {
 	timestamp: number;
@@ -13,6 +17,11 @@ export type UserVolumeState = {
 export type FeeVaultState = Omit<
 	FeeVaultSnapshot,
 	'fundingFeeRate' | 'liquidationFeeRate'
+>;
+
+export type InsuranceFundState = Omit<
+	InsuranceFundSnapshot,
+	'vaultPositionCount'
 >;
 
 export type OpenOrder = {

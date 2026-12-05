@@ -1,11 +1,11 @@
 import { Money } from '../../utils/money';
 import { getFeeConfig } from '../fees';
 import type { Orderbook, Position } from '../order.types';
+import { debitBadDebtFromInsuranceFund } from './insuranceFund';
+import { liquidatePosition } from './liquidation';
 
 /**
- * Planned liquidation clearance fee rate (default 1.0% / 0.01 per fill).
- * Liquidation execution is not yet implemented; this helper exposes the
- * configured fee rate for future liquidation & insurance fund integration.
+ * Returns the configured liquidation clearance fee rate (default 1.0% / 0.01 per fill).
  */
 export function getConfiguredLiquidationFeeRate(): Money {
 	return getFeeConfig().liquidationFeeRate;
@@ -65,8 +65,7 @@ export function resetFundingRiskHandlers() {
 }
 
 /**
- * Defined extension point for liquidating a position when neither available balance
- * nor position margin can sustain required funding obligations.
+ * Liquidates a position when funding obligations exhaust isolated margin.
  */
 export function requestPositionLiquidation(
 	request: LiquidationRequest,
@@ -75,26 +74,24 @@ export function requestPositionLiquidation(
 		return defaultHandlers.onLiquidationRequested(request);
 	}
 
-	if (!request.isReplay) {
-		console.warn('Liquidation requested (stub — not yet implemented)', {
-			marketId: request.orderbook.marketId,
-			symbol: request.orderbook.symbol,
-			userId: request.position.userId,
-			side: request.position.side,
-			qty: request.position.qty,
-			remainingMargin: request.remainingMargin.toFixed(),
-			shortfall: request.shortfall.toFixed(),
-			reason: request.reason,
-			timestampMs: request.timestampMs,
-		});
-	}
+	const res = liquidatePosition(
+		request.orderbook,
+		request.position,
+		request.markPrice,
+		request.reason,
+		request.timestampMs,
+		{ isReplay: request.isReplay },
+	);
 
-	return { queued: false, liquidated: false };
+	return {
+		queued: true,
+		liquidated: res.record !== null,
+	};
 }
 
 /**
- * Defined extension point for covering unpaid funding shortfalls via an insurance fund.
- * Currently acts as a zero-coverage stub since the insurance fund is not yet implemented.
+ * Covers unpaid funding or isolated close shortfalls from the global Insurance Fund
+ * up to its 50% drawdown / zero floor.
  */
 export function requestInsuranceFundCoverage(
 	request: InsuranceFundCoverageRequest,
@@ -103,21 +100,9 @@ export function requestInsuranceFundCoverage(
 		return defaultHandlers.onInsuranceCoverageRequested(request);
 	}
 
-	if (!request.isReplay) {
-		console.warn(
-			'Insurance fund coverage requested (stub — not yet implemented)',
-			{
-				marketId: request.marketId,
-				symbol: request.symbol,
-				userId: request.userId,
-				shortfall: request.shortfall.toFixed(),
-				timestampMs: request.timestampMs,
-			},
-		);
-	}
-
+	const debit = debitBadDebtFromInsuranceFund(request.shortfall);
 	return {
-		coveredAmount: new Money(0),
-		uncoveredAmount: request.shortfall,
+		coveredAmount: debit.coveredAmount,
+		uncoveredAmount: debit.uncoveredAmount,
 	};
 }

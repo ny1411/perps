@@ -4,6 +4,8 @@ import { handleCreateMarket } from './commands/createMarket';
 import { handleCancelOrder } from './commands/cancelOrder';
 import { handleCreateOrder } from './commands/createOrder';
 import { handleGetPositions } from './commands/getPositions';
+import { handleGetInsuranceFund } from './commands/getInsuranceFund';
+import { handleGetLiquidations } from './commands/getLiquidations';
 import { handleMarketUpdate } from './commands/marketUpdate';
 
 export async function processEngineMessage(
@@ -30,5 +32,11 @@ export async function processEngineMessage(
 
 		case 'get_positions':
 			return handleGetPositions(message, options);
+
+		case 'get_insurance_fund':
+			return handleGetInsuranceFund(message, options);
+
+		case 'get_liquidations':
+			return handleGetLiquidations(message, options);
 	}
 }
