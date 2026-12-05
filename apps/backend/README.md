@@ -16,7 +16,7 @@ bun run dev    # bun run src/index.ts (port 3000)
 
 ## Architecture & Flow
 
-- `src/app.ts`: Express app (`express.json()`, `requireJsonObjectBody` on `POST`/`PUT`/`PATCH`/`DELETE`), mounts `/auth`, `/orders`, `/admin`, `/positions`.
+- `src/app.ts`: Express app (`express.json()`, `requireJsonObjectBody` on `POST`/`PUT`/`PATCH`/`DELETE`), mounts `/auth`, `/orders`, `/admin`, `/positions`, `/risk`.
 - `src/middleware/authMiddleware.ts`: verifies JWT in `req.headers.token` (`PUBLIC_JWT_SECRET`) → `req.userId`.
 - `src/infrastructure/redis/engineQueue/`: `sendToEngineQueue` adds `{ loopbackId, ...command }` to stream `engine` and waits up to `10000`ms for a matching `loopbackId` on stream `to-backend` (consumer group `backend-<random>`).
 - `src/utils/userQueue.ts`: `runForUser(userId, task)` serializes per-user `/onramp` requests.
@@ -34,7 +34,10 @@ bun run dev    # bun run src/index.ts (port 3000)
 | `POST /admin/market` | `ADMIN_SECRET` (`token`) | Validates `slug`, `symbol`, `imageUrl`, and paired `feeds` (`exchange`, `weight`, `httpsURL`, `wssURL`, weights summing to `100`), saves `Market` + `MarketFeed`, dispatches `create_market`. |
 | `POST /admin/market/:marketId/retry` | `ADMIN_SECRET` (`token`) | Re-dispatches `create_market` for an existing `Market`. |
 | `POST /admin/markets/launch` | `ADMIN_SECRET` (`token`) | Dispatches `create_market` and sends `onramp` for every Postgres `User.balance`. |
+| `GET /positions/open`, `GET /positions/open/:marketId` | JWT (`token`) | Returns authenticated user's open positions from engine. |
+| `GET /risk/insurance-fund` | None | Returns the global Insurance Fund balance, high-water mark, inflows, and ADL/liquidation counters. |
+| `GET /risk/liquidations` | JWT (`token`) | Returns authenticated user's liquidation and ADL records (optional `marketId`, `limit`). |
 
 ## Unimplemented Stubs
 
-- `src/routes/positions.ts` (`/positions`), `src/services/liquidationCheck.service.ts`, `src/services/marketData.service.ts`, and commented `GET /equity/available`, `GET /fills`, `GET /orders/*` handlers are placeholders.
+- `src/services/marketData.service.ts` and commented `GET /equity/available`, `GET /fills`, `GET /orders/*`, `GET /positions/closed/:marketId` handlers are placeholders.

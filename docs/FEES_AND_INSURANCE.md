@@ -48,19 +48,20 @@ Trading fees are calculated per fill (`notional * feeRate`, rounded down to 20 d
 
 ---
 
-## 3. Liquidation Fees *(Planned — Not Yet Implemented)*
+## 3. Liquidation Fees & Insurance Fund
 
-- **Configured Target Rate:** **`1.0%`** (`DEFAULT_LIQUIDATION_FEE_RATE = '0.01'`) per liquidation fill (aligned with Backpack's 1.0% liquidation fee model, compared with Binance's ~1.25% insurance clearance fee).
-- **Current Implementation Status:** **Not yet implemented.**
-  - Extension hooks exist at `requestPositionLiquidation` and `requestInsuranceFundCoverage` in [`apps/engine/src/domain/risk/fundingHooks.ts`](../apps/engine/src/domain/risk/fundingHooks.ts), alongside the backend placeholder [`apps/backend/src/services/liquidationCheck.service.ts`](../apps/backend/src/services/liquidationCheck.service.ts).
-  - `getConfiguredLiquidationFeeRate()` exposes the configured `0.01` rate for the future liquidation engine.
-- **Planned Insurance Fund Flow:** When maintenance margin checks and forced liquidations are implemented, liquidation fills will charge the `1.0%` liquidation fee on liquidated notional (`fillNotional * 0.01`) and route liquidation fees plus any positive bankruptcy surplus directly into the Insurance Fund (`feeVault.totalLiquidationFees` / Insurance Fund reserve).
+- **Liquidation Clearance Fee Rate:** **`1.0%`** (`DEFAULT_LIQUIDATION_FEE_RATE = '0.01'`) per orderbook liquidation fill (`fillNotional * 0.01`, capped by positive equity remaining after close PnL).
+- **Liquidation Waterfall (`apps/engine/src/domain/risk/liquidation.ts`):**
+  - Isolated-margin-only (`position.margin` is the sole collateral backing the position; `balance.available`, other positions, and voluntary close losses beyond `position.margin` never drain `available`).
+  - Dynamic maintenance margin fraction `l = 1 / (2 * maxLeverage)` with `maxLeverage = 50` (`l = 0.01` / `1.0%`, `100x` maintenance leverage), using Hyperliquid's liquidation price formula `P_liq = P - side * MA / (Q * (1 - l * side))`.
+  - Triggers when `MarginAvailable <= 0`: attempts an immediate 100% market-order fill on the orderbook uncapped down to bankruptcy price `P_bank`.
+  - If unfilled and equity `< (2/3) * MaintenanceMargin`, the global Insurance Fund acts as the Liquidator Vault: captures positive bankruptcy surpluses or absorbs bad debt up to `50%` of its high-water mark (`adlThresholdRatio = 0.5`).
+  - Whenever bad debt would push the Insurance Fund below `50%` of its high-water mark or below `0`, Binance-style ADL (`PnL% * EffectiveLeverage` when `PnL >= 0`, `PnL% / EffectiveLeverage` when `PnL < 0`, `EffectiveLeverage` upper-clamped to `50`) closes against highest-ranked opposite-side positions at the bankrupt position's bankruptcy price.
+  - Emits `balanceUpdates` to stream `to-backend` so Postgres `User.balance` syncs automatically after liquidation/ADL.
 
----
+## 4. Fee Vault & Insurance Fund Accounting (`feeVault`, `insuranceFund`)
 
-## 4. Fee Vault Accounting (`feeVault`)
-
-Every trading fee deducted during `settleFills` is credited to the engine's `feeVault` (`apps/engine/src/domain/orderbook.ts`, `apps/engine/src/domain/fees.ts`), preserving full collateral conservation (`sum(user balances) + feeVault.totalBalance === sum(deposits)` when funding has zero shortfall):
+100% of trading fees deducted during `settleFills`, 100% of liquidation fees, and all positive bankruptcy surpluses flow directly into the global `insuranceFund` (`apps/engine/src/domain/risk/insuranceFund.ts`) while `feeVault` maintains per-market fee totals:
 
 - `totalBalance`: Total accumulated fees held by the engine (ready to fund the Insurance Fund / protocol treasury split).
 - `totalTradingFees`, `totalMakerFees`, `totalTakerFees`
@@ -68,7 +69,7 @@ Every trading fee deducted during `settleFills` is credited to the engine's `fee
 - `totalLiquidationFees` (`"0"` until liquidation is implemented)
 - `byMarket[marketId]`: Per-market fee breakdown.
 
-Both `userVolumes` and `feeVault` are persisted in engine snapshots (`apps/engine/src/infrastructure/snapshot/snapshot.ts`) and rebuilt deterministically on Redis stream replay.
+Both `userVolumes`, `feeVault`, `insuranceFund`, `liquidationHistory`, and Insurance Fund vault positions (`__INSURANCE_FUND__`) are persisted in engine snapshots (`apps/engine/src/infrastructure/snapshot/snapshot.ts`) and rebuilt deterministically on Redis stream replay.
 
 ---
 

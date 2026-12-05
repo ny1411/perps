@@ -28,7 +28,7 @@ bun run index.ts
 
 - **Volume-Tiered Maker/Taker Fees:** Uses 11 rolling 30-day notional volume tiers from `Tier 1` (`$0`: `0.020%` maker / `0.050%` taker) through `Tier 2` (`>= $500,000`: `0.019%` / `0.045%`) up to `VIP 5` (`>= $250,000,000`: `0.000%` / `0.015%`). Both maker and taker fills increment 30d user volume; deducted trading fees are accumulated in `feeVault` (persisted in snapshots) for future Insurance Fund allocation.
 - **Funding Rate Fees:** `0%` (`FUNDING_FEE_RATE = '0'`); hourly funding settlements are pure peer-to-peer transfers.
-- **Liquidation Fees (Not Implemented):** Configured target is `1.0%` (`LIQUIDATION_FEE_RATE = '0.01'`), documented in [docs/FEES_AND_INSURANCE.md](../../docs/FEES_AND_INSURANCE.md) and exposed via `getConfiguredLiquidationFeeRate()` for the upcoming liquidation module.
+- **Liquidation Fees (`1.0%`), Insurance Fund & ADL (`src/domain/risk/`):** Implemented with isolated-margin-only accounting, dynamic Hyperliquid maintenance margin `l = 1 / (2 * 50) = 0.01`, uncapped orderbook liquidation up to bankruptcy price (`1.0%` liquidation fee), `2/3 * MM` Insurance Fund Liquidator Vault backstop, Binance ADL ranking (`PnL% * EffectiveLeverage` / `PnL% / EffectiveLeverage` at bankruptcy price) when the global Insurance Fund drops below `50%` of its high-water mark or `0`, and `to-backend` `balanceUpdates` emission for Postgres `User.balance` sync.
 
 ## Command Handling (`src/application/commands/`)
 
@@ -42,5 +42,5 @@ bun run index.ts
 
 ## Current Engine Gaps
 
-- **No complete liquidation / insurance fund:** `requestPositionLiquidation` and `requestInsuranceFundCoverage` are defined extension hooks for funding shortfalls; maintenance margin checks, full position liquidations (planned `1.0%` liquidation fee), and insurance fund reserves backed by `feeVault` are not yet implemented. (Orders, fills, positions, 30d user volumes, and `feeVault` are stored in engine memory and persisted in snapshots rather than Postgres.)
+- **Persistence boundary:** Orders, fills, positions, 30d user volumes, `feeVault`, `insuranceFund`, and `liquidationHistory` are stored in engine memory and persisted in snapshots rather than Postgres; `User.balance` is synced to Postgres via `to-backend` `balanceUpdates`.
 - **Known baseline bugs:** Limit `fok` rejection leaks locked `initialMargin` and replies `accepted`; `matchLimitOrder`/`matchMarketOrder` swap `'Closed'` and `'Filled'` statuses; `marketMatchMaker` crashes if either book side is empty; `cancelOrder` omits `await` on `removeOrder` and doesn't decrement `offer.availableQty`; `replayFromLastProcessedId` doesn't advance its local `lastProcessedId` inside the `while (true)` pagination loop.
