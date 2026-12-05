@@ -18,6 +18,7 @@ import { authRouter } from './routes/auth';
 import { ordersRoute } from './routes/order';
 import { adminRoute } from './routes/admin';
 import { positionsRouter } from './routes/positions';
+import { riskRouter } from './routes/risk';
 import { requireJsonObjectBody } from './middleware/requireJsonObjectBody';
 import { runForUser } from './utils/userQueue';
 
@@ -207,6 +208,8 @@ export function createApp() {
 	app.use('/admin', adminRoute);
 
 	app.use('/positions', positionsRouter);
+
+	app.use('/risk', riskRouter);
 
 	/* 
     later implementation
