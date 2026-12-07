@@ -9,6 +9,9 @@
   "peerDependencies": {
     "typescript": "^5"
   },
+  "scripts": {
+    "dev": "bun run index.ts"
+  },
   "dependencies": {
     "decimal.js": "^10.6.0",
     "@types/express": "^5.0.6",
