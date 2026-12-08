@@ -27,6 +27,6 @@
 		"noPropertyAccessFromIndexSignature": false,
 
 		// types
-		"types": ["bun-types"]
+		"types": ["bun"]
 	}
 }
