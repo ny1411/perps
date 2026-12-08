@@ -16,13 +16,33 @@ bun run index.ts
 
 ## Startup & Runtime Loops (`index.ts`)
 
-1. `restoreFromSnapshot()` loads the newest `src/infrastructure/snapshot/data/snapshot-*.json` matching `SNAPSHOT_VERSION`.
-2. Ensures Redis consumer groups `engine` (on stream `engine`) and `client-ws` (on stream `client-ws`).
-3. `replayFromLastProcessedId()` replays `engine` stream entries newer than `lastProcessedId`, acknowledges them, and advances the consumer group ID.
-4. Schedules `saveToSnapshots()` every `10` minutes and runs three concurrent loops:
-   - `readFromEngineQueue()`: blocks on `engine` (`xReadGroup`, `COUNT: 1`), dispatches `processEngineMessage`, calls `xAck`, updates `lastProcessedId`.
-   - `sendMarketDataToClientWebSocket()`: every `1s`, pushes `orderbook_snapshot` for every market to `client-ws`.
-   - `sendBalanceDataToClientWebSocket()`: every `1s`, pushes `user_snapshot` (`availableBalance`, `lockedBalance`, `positions`) for every user to `client-ws`.
+1. Ensure the engine consumer group exists, then restore the newest version-compatible disk snapshot. Invalid snapshots stop startup rather than silently starting empty.
+2. Restore committed state records from `engine-commits` after the snapshot checkpoint. These records contain exact fills, timestamps, balances, resting orders, funding, liquidation history, fees, and insurance state; recovery does not rerun completed commands.
+3. Process retained `engine` entries without committed outcomes as first executions, applying their deadline policy. Acknowledge the restored/processed prefix and advance the consumer group cursor.
+4. Start the live command reader, ten-minute disk snapshots, and one-second market/user broadcasts only after recovery finishes.
+
+## Deadlines and Recovery
+
+- Backend producers assign `submittedAt` and `expiresAt` using server time. First execution must start before the ten-second deadline for orders, deposits, market initialization/configuration, and queries. Legacy messages use the Redis enqueue timestamp. A reply timeout is separate from this execution deadline.
+- `cancel_order` has no execution deadline and remains eligible after restart. It can remove only the remaining resting quantity; it never reverses fills.
+- Oracle messages already carry `updatedAt`. Unprocessed ticks ten seconds old, future/invalid ticks, and non-increasing per-market timestamps are rejected. Previously committed oracle effects are restored exactly, including funding and liquidations.
+- Accepted resting GTC orders survive restart. Their submission deadlines do not expire an already accepted order.
+- Command execution buffers outgoing Redis messages. A Lua commit validates target types, the prior checkpoint, and the next source-stream entry, then records resulting state, operation outcome, and outgoing replies/trades together. No success is published before commit. An ambiguous/failed commit stops the engine; recovery determines whether it committed.
+- Commands, snapshots, and periodic broadcasts share a lock. Snapshots therefore describe a complete committed prefix and are written through a synced temporary file followed by rename.
+- Recovery compares the checkpoint with Redis's `last-generated-id`, not the newest surviving entry. This handles the historic timeout-driven XDEL bug when the snapshot already contains the deleted commands. Missing history beyond the recovered checkpoint stops startup; no balances or snapshots are automatically reset.
+- Retain `engine`, `engine-commits`, and operation outcomes. There is no timeout-based XDEL or automatic trimming. This initial journal stores a full detached state per command, favoring straightforward recovery; its storage/write cost needs compaction or state-delta optimization before high-volume use.
+- This implements application-process restart recovery with retained Redis data. Redis persistence/backups, disaster recovery, unique external deposit references, cross-submission deduplication, and operator reconciliation remain separate work. A snapshot cannot reconstruct missing post-snapshot history deleted before this journal was introduced.
+
+## Recovery Tests
+
+Run test files in separate Bun processes because the existing suites use module mocks. `tests/recovery.test.ts` covers deadlines, the original snapshot/stream-tail regression, committed deposits, resting orders, exact fill identities, liquidation/accounting restoration, and fail-stop behavior.
+
+The optional Redis script integration test uses UUID-prefixed temporary keys and removes them in `finally`:
+
+```powershell
+$env:RUN_REDIS_RECOVERY_TESTS = '1'
+bun test tests/journal-redis.test.ts
+```
 
 ## Fee Schedule & Vault (`src/domain/fees.ts`, `src/domain/settlements.ts`)
 
@@ -42,5 +62,5 @@ bun run index.ts
 
 ## Current Engine Gaps
 
-- **Persistence boundary:** Orders, fills, positions, 30d user volumes, `feeVault`, `insuranceFund`, and `liquidationHistory` are stored in engine memory and persisted in snapshots rather than Postgres; `User.balance` is synced to Postgres via `to-backend` `balanceUpdates`.
-- **Known baseline bugs:** Limit `fok` rejection leaks locked `initialMargin` and replies `accepted`; `matchLimitOrder`/`matchMarketOrder` swap `'Closed'` and `'Filled'` statuses; `marketMatchMaker` crashes if either book side is empty; `cancelOrder` omits `await` on `removeOrder` and doesn't decrement `offer.availableQty`; `replayFromLastProcessedId` doesn't advance its local `lastProcessedId` inside the `while (true)` pagination loop.
+- **Persistence boundary:** Orders, fills, positions, 30d user volumes, `feeVault`, `insuranceFund`, and `liquidationHistory` are stored in engine memory and persisted in snapshots plus the Redis commit journal rather than Postgres; `User.balance` is synced to Postgres via `to-backend` `balanceUpdates`.
+- **Known baseline bugs:** Limit `fok` rejection leaks locked `initialMargin` and replies `accepted`; `matchLimitOrder`/`matchMarketOrder` swap `'Closed'` and `'Filled'` statuses; `marketMatchMaker` crashes if either book side is empty; `cancelOrder` omits `await` on `removeOrder` and doesn't decrement `offer.availableQty`.

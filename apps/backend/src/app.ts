@@ -1,3 +1,5 @@
+import { OperationPendingError } from './infrastructure/redis/engineQueue/operationPending';
+import { operationsRouter } from './routes/operations';
 import express, {
 	type Request,
 	type Response,
@@ -145,24 +147,17 @@ export function createApp() {
 							message: 'Invalid engine response',
 						};
 					}
-					if (response.status === 'accepted') {
-						const syncedBalance =
-							response.balanceUpdates?.[userId] ?? newBalance;
-						try {
-							await prisma.user.update({
-								where: { id: userId },
-								data: { balance: syncedBalance },
-							});
-						} catch (e) {
-							const { code, message } = getPrismaErrorDetails(e);
-							return {
-								status: 'error',
-								code: code,
-								message: message,
-							};
-						}
-					}
+					// The durable reply consumer projects balances before resolving this waiter.
+					// Writing again here could overwrite a newer engine settlement.
 				} catch (e) {
+					if (e instanceof OperationPendingError) {
+						return {
+							status: 'pending',
+							code: 202,
+							message: e.message,
+							operationId: e.operationId,
+						};
+					}
 					if (e instanceof Prisma.PrismaClientKnownRequestError) {
 						const { code, message } = getPrismaErrorDetails(e);
 						return {
@@ -192,6 +187,7 @@ export function createApp() {
 			return res.status(result.code ?? 400).json({
 				status: result.status,
 				message: result.message,
+				operationId: 'operationId' in result ? result.operationId : undefined,
 			});
 		} catch (e) {
 			console.error('Onramp failed:', e);
@@ -203,6 +199,7 @@ export function createApp() {
 		}
 	});
 
+	app.use('/operations', operationsRouter);
 	app.use('/orders', ordersRoute);
 
 	app.use('/admin', adminRoute);

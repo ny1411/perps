@@ -1,3 +1,4 @@
+import { replayFromLastProcessedId } from './src/infrastructure/redis/engineQueue/replayEngineQueue';
 import {
 	sendBalanceDataToClientWebSocket,
 	sendMarketDataToClientWebSocket,
@@ -8,18 +9,26 @@ import {
 	saveToSnapshots,
 } from './src/infrastructure/snapshot/snapshot';
 
-console.log('Engine started');
-
+if (!process.env.SNAPSHOT_VERSION) throw new Error('SNAPSHOT_VERSION is required');
 await restoreFromSnapshot();
+await replayFromLastProcessedId();
+console.log('Engine recovered and ready');
 setInterval(
 	() => {
-		saveToSnapshots();
+		void saveToSnapshots().catch((error) =>
+			console.error('Snapshot failed', error),
+		);
 	},
 	10 * 60 * 1_000,
 );
 
-await Promise.all([
-	readFromEngineQueue(),
-	sendMarketDataToClientWebSocket(),
-	sendBalanceDataToClientWebSocket(),
-]);
+try {
+	await Promise.all([
+		readFromEngineQueue(),
+		sendMarketDataToClientWebSocket(),
+		sendBalanceDataToClientWebSocket(),
+	]);
+} catch (error) {
+	console.error('Engine stopped to preserve recovery consistency', error);
+	process.exit(1);
+}

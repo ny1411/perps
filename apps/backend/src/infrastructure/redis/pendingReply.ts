@@ -1,6 +1,7 @@
 import type { EngineReply } from 'commons';
 
 export type PendingReply = {
+	timeout?: ReturnType<typeof setTimeout>;
 	resolve: (reply: EngineReply) => void;
 	reject: (error: Error) => void;
 };
@@ -20,5 +21,7 @@ export function getPendingReply(loopbackId: string): PendingReply | undefined {
 }
 
 export function deletePendingReply(loopbackId: string) {
+	const pending = loopbackResolves.get(loopbackId);
+	if (pending?.timeout) clearTimeout(pending.timeout);
 	loopbackResolves.delete(loopbackId);
 }

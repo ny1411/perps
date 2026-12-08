@@ -1,7 +1,4 @@
-import type {
-	InsuranceFundSnapshot,
-	LiquidationRecord,
-} from './fees';
+import type { InsuranceFundSnapshot, LiquidationRecord } from './fees';
 import type { MarketFeedConfig } from './exchangeRegistry';
 
 export {
@@ -57,49 +54,61 @@ type CreateOrder = {
 	userId: string;
 } & (LimitOrder | MarketOrder);
 
-export type ToEngine =
-	| {
-			messageType: 'onramp';
-			userId: string;
-			amount: string;
-			depositAmount?: string;
-	  }
-	| CreateOrder
-	| {
-			messageType: 'cancel_order';
-			marketId: string;
-			orderId: string;
-			userId: string;
-	  }
-	| {
-			messageType: 'create_market';
-			marketId: string;
-			symbol: string;
-			feeds: MarketFeedConfig[];
-	  }
-	| {
-			messageType: 'market_update';
-			marketId: string;
-			indexPrice: string;
-			updatedAt: string;
-			isOracleHealthy?: boolean;
-			activeFeedCount?: number;
-			fundingRate?: string;
-	  }
-	| {
-			messageType: 'get_positions';
-			userId: string;
-			marketId?: string;
-	  }
-	| {
-			messageType: 'get_insurance_fund';
-	  }
-	| {
-			messageType: 'get_liquidations';
-			marketId?: string;
-			userId?: string;
-			limit?: number;
-	  };
+export const ENGINE_COMMAND_DEADLINE_MS = 10_000;
+export const ENGINE_COMMITS_STREAM = 'engine-commits';
+export const ENGINE_OPERATIONS_KEY = 'engine:operations';
+
+export type EngineCommandMetadata = {
+	/** Producer-assigned execution deadline, independent of reply waiting. */
+	submittedAt?: string;
+	expiresAt?: string;
+};
+
+export type ToEngine = EngineCommandMetadata &
+	(
+		| {
+				messageType: 'onramp';
+				userId: string;
+				amount: string;
+				depositAmount?: string;
+		  }
+		| CreateOrder
+		| {
+				messageType: 'cancel_order';
+				marketId: string;
+				orderId: string;
+				userId: string;
+		  }
+		| {
+				messageType: 'create_market';
+				marketId: string;
+				symbol: string;
+				feeds: MarketFeedConfig[];
+		  }
+		| {
+				messageType: 'market_update';
+				marketId: string;
+				indexPrice: string;
+				updatedAt: string;
+				isOracleHealthy?: boolean;
+				activeFeedCount?: number;
+				fundingRate?: string;
+		  }
+		| {
+				messageType: 'get_positions';
+				userId: string;
+				marketId?: string;
+		  }
+		| {
+				messageType: 'get_insurance_fund';
+		  }
+		| {
+				messageType: 'get_liquidations';
+				marketId?: string;
+				userId?: string;
+				limit?: number;
+		  }
+	);
 
 export type CreateOrderCommand = CreateOrder;
 
@@ -151,6 +160,7 @@ export type Result = {
 export type EngineReply = {
 	loopbackId: string;
 	status?: 'accepted' | 'rejected';
+	code?: string;
 	message?: string;
 	orderId?: string;
 	initialMargin?: string;
@@ -188,6 +198,8 @@ export function deserializeEngineMessage(
 		}
 		return {
 			loopbackId: raw.loopbackId ?? '',
+			submittedAt: raw.submittedAt,
+			expiresAt: raw.expiresAt,
 			messageType: 'create_market',
 			marketId: raw.marketId ?? '',
 			symbol: raw.symbol ?? '',
@@ -198,6 +210,8 @@ export function deserializeEngineMessage(
 	if (raw.messageType === 'market_update') {
 		return {
 			loopbackId: raw.loopbackId ?? '',
+			submittedAt: raw.submittedAt,
+			expiresAt: raw.expiresAt,
 			messageType: 'market_update',
 			marketId: raw.marketId ?? '',
 			indexPrice: raw.indexPrice ?? '',
@@ -217,6 +231,8 @@ export function deserializeEngineMessage(
 	if (raw.messageType === 'get_liquidations') {
 		return {
 			loopbackId: raw.loopbackId ?? '',
+			submittedAt: raw.submittedAt,
+			expiresAt: raw.expiresAt,
 			messageType: 'get_liquidations',
 			...(raw.marketId ? { marketId: raw.marketId } : {}),
 			...(raw.userId ? { userId: raw.userId } : {}),

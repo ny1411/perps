@@ -1,3 +1,4 @@
+import { withEngineLock } from '../recovery/lock';
 import type { MatchFill } from '../../domain/order.types';
 import { processClientWebSocketBalanceMessage } from '../../application/processClientWebSocketBalanceMessage';
 import { processClientWebSocketMarketMessage } from '../../application/processClientWebSocketMarketMessage';
@@ -23,7 +24,7 @@ export async function publishTradeFills(fills: MatchFill[]) {
 export async function sendMarketDataToClientWebSocket() {
 	setInterval(async () => {
 		try {
-			await processClientWebSocketMarketMessage();
+			await withEngineLock(() => processClientWebSocketMarketMessage());
 		} catch (e) {
 			console.error('Failed to process client-side web socket message');
 		}
@@ -33,7 +34,7 @@ export async function sendMarketDataToClientWebSocket() {
 export async function sendBalanceDataToClientWebSocket() {
 	setInterval(async () => {
 		try {
-			await processClientWebSocketBalanceMessage();
+			await withEngineLock(() => processClientWebSocketBalanceMessage());
 		} catch (e) {
 			console.error('Failed to process client-side web socket message');
 		}

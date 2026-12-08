@@ -1,7 +1,5 @@
-import {
-	validateMarketFeeds,
-	type MarketFeedConfig,
-} from 'commons';
+import { respondIfOperationPending } from '../infrastructure/redis/engineQueue/operationPending';
+import { validateMarketFeeds, type MarketFeedConfig } from 'commons';
 import { prisma } from 'db';
 import { Router } from 'express';
 
@@ -95,6 +93,7 @@ adminRoute.post('/market', async (req, res) => {
 			include: { feeds: true },
 		});
 
+		// Catalog metadata is a draft until engine initialization is accepted.
 		const marketId = response.id;
 
 		try {
@@ -106,13 +105,18 @@ adminRoute.post('/market', async (req, res) => {
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {
-				return res.status(502).json({
-					status: 'error',
-					message: 'Engine did not confirm market initialization',
-					marketId,
-				});
+				return res
+					.status(queueLoopbackResponse.status === 'rejected' ? 422 : 502)
+					.json({
+						status: 'error',
+						message:
+							queueLoopbackResponse.message ??
+							'Engine did not confirm market initialization',
+						marketId,
+					});
 			}
 		} catch (e) {
+			if (respondIfOperationPending(res, e)) return;
 			return res.status(503).json({
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
@@ -126,6 +130,7 @@ adminRoute.post('/market', async (req, res) => {
 			marketId,
 		});
 	} catch (e) {
+		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
@@ -181,13 +186,15 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 			});
 
 			if (reply.status !== 'accepted') {
-				return res.status(502).json({
+				return res.status(reply.status === 'rejected' ? 422 : 502).json({
 					status: 'error',
-					message: 'Engine did not confirm market initialization',
+					message:
+						reply.message ?? 'Engine did not confirm market initialization',
 					marketId: market.id,
 				});
 			}
 		} catch (e) {
+			if (respondIfOperationPending(res, e)) return;
 			return res.status(503).json({
 				status: 'error',
 				message: 'Error while creating market',
@@ -201,6 +208,7 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 			marketId: market.id,
 		});
 	} catch (e) {
+		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
@@ -263,13 +271,18 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			});
 
 			if (queueLoopbackResponse.status !== 'accepted') {
-				return res.status(502).json({
-					status: 'error',
-					message: 'Engine did not confirm market initialization',
-					marketId,
-				});
+				return res
+					.status(queueLoopbackResponse.status === 'rejected' ? 422 : 502)
+					.json({
+						status: 'error',
+						message:
+							queueLoopbackResponse.message ??
+							'Engine did not confirm market initialization',
+						marketId,
+					});
 			}
 		} catch (e) {
+			if (respondIfOperationPending(res, e)) return;
 			return res.status(503).json({
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
@@ -300,6 +313,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 						});
 					}
 				} catch (e) {
+					if (respondIfOperationPending(res, e)) return;
 					return res.status(503).json({
 						status: 'error',
 						message:
@@ -308,6 +322,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 				}
 			}
 		} catch (e) {
+			if (respondIfOperationPending(res, e)) return;
 			const { code, message } = getPrismaErrorDetails(e);
 			return res.status(code!).json({
 				status: 'error',
@@ -320,6 +335,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			message: 'Market initialized. Orderbook is now open to accept new orders',
 		});
 	} catch (e) {
+		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',

@@ -1,3 +1,5 @@
+import { operationResponse } from '../utils/operationResponse';
+import { respondIfOperationPending } from '../infrastructure/redis/engineQueue/operationPending';
 import { Router } from 'express';
 import { prisma } from 'db';
 import type { CreateOrderCommand } from 'commons';
@@ -6,12 +8,9 @@ import { getPrismaErrorDetails } from 'db/handleErrors';
 import { authMiddleware } from '../middleware/authMiddleware';
 import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEngineQueue';
 import {
-	differenceOf,
 	isAtLeastOne,
 	isGreaterThanZero,
-	isLessThan,
 	isPositiveDecimalString,
-	isZero,
 } from '../utils/money';
 
 export const ordersRoute = Router();
@@ -101,38 +100,11 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			});
 		}
 
-		const remainingQty = differenceOf(
-			qty,
-			queueLoopbackResponse.result.filledQty,
-		);
-		if (
-			isLessThan(queueLoopbackResponse.result.filledQty, qty) &&
-			!isZero(queueLoopbackResponse.result.filledQty)
-		) {
-			return res.status(200).json({
-				status: 'success',
-				message: 'Order accepted, but not filled completely',
-				orderId: orderId,
-				initialMargin: queueLoopbackResponse.initialMargin,
-				remainingQty: remainingQty,
-			});
-		}
-
-		if (isZero(queueLoopbackResponse.result.filledQty)) {
-			return res.status(200).json({
-				status: 'success',
-				message: 'Order did not complete',
-				orderId: orderId,
-				initialMargin: queueLoopbackResponse.initialMargin,
-			});
-		}
-		return res.status(200).json({
-			status: 'success',
-			message: 'Order filled completely',
-			orderId: orderId,
-			initialMargin: queueLoopbackResponse.initialMargin,
-		});
+		return res
+			.status(200)
+			.json(operationResponse(createOrderCommand, queueLoopbackResponse));
 	} catch (e) {
+		if (respondIfOperationPending(res, e)) return;
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
@@ -159,6 +131,7 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 			});
 		}
 	} catch (e) {
+		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
@@ -204,6 +177,7 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 			message: 'Order deleted successfully',
 		});
 	} catch (e) {
+		if (respondIfOperationPending(res, e)) return;
 		return res.status(500).json({
 			status: 'error',
 			message: 'Engine unavailable',

@@ -6,9 +6,10 @@ export const client = await createClient()
 	.connect();
 
 // create group to send engine result to backend
-export const BACKEND_CONSUMER_GROUP_ID = 'backend-' + Math.random();
+// Stable identity resumes unacknowledged balance updates after backend restart.
+export const BACKEND_CONSUMER_GROUP_ID = 'backend';
 try {
-	await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '$', {
+	await client.xGroupCreate('to-backend', BACKEND_CONSUMER_GROUP_ID, '0-0', {
 		MKSTREAM: true,
 	});
 } catch (e) {
