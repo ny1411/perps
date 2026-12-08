@@ -15,7 +15,7 @@ bun run build        # tsc -b && vite build
 bun run check-types  # tsc --noEmit
 ```
 
-Vite proxies `/auth`, `/orders`, `/onramp`, `/admin`, and `/positions` to `http://localhost:3000`.
+Frontend API requests use `/api` (for example, `/api/dashboard`). Vite strips that prefix when forwarding requests to `http://localhost:3000`. Page routes such as `/dashboard` and `/admin` remain with React, including direct navigation and reload. Production hosting must provide the same `/api` forwarding rule.
 
 ## Routes (`src/App.tsx`)
 
@@ -24,7 +24,7 @@ Vite proxies `/auth`, `/orders`, `/onramp`, `/admin`, and `/positions` to `http:
 
 ## Remaining Implementation & Current Mismatches
 
-- **`/dashboard` proxy & payload:** `vite.config.ts` does not proxy `/dashboard`, and backend `GET /dashboard` only returns `{ markets }`, whereas `apiGetDashboard`, `BackpackDashboard`, and `TradingTerminal` also expect `balance`, `availableMargin`, and `unrealizedPnl`.
+- **Dashboard payload:** Backend `GET /dashboard` only returns `{ markets }`, whereas `apiGetDashboard`, `BackpackDashboard`, and `TradingTerminal` also expect `balance`, `availableMargin`, and `unrealizedPnl`.
 - **WebSocket gaps (`src/services/websocket.ts`):** `MarketDataClient` connects to `ws://localhost:8080` and subscribes to `depth.<symbol>` and `trade.<symbol>`, but only parses `orderbook_snapshot`—it does not send `AUTH`, subscribe to `balance`, or consume live `trade` frames. When disconnected, it runs a client-side simulated book/trade feed.
 - **Simulated / local UI state:** `TradingTerminal` and `OrderForm` fall back to hardcoded `DEFAULT_MARKETS` (including mock TradFi entries in `MarketsTable`), optimistically populate `positions`/`openOrders` locally on order submission, and ignore TP/SL inputs (`OrderForm`).
 - **UI placeholders & unused files:** `PositionsTable` disables position closing (`Close unavailable`) and shows a placeholder for `Trade History`; `BackpackDashboard` `lend`/`bp` tabs are placeholders; `apps/frontend/main.js` and `apps/frontend/static/` are legacy unused static assets alongside the Vite app (`index.html`, `styles.css`, `src/`).

@@ -8,7 +8,7 @@ import type {
   OrderTimeInForce,
 } from '../types/exchange';
 
-export const API_BASE = '';
+export const API_BASE = '/api';
 
 export interface DecodedToken {
   userId?: string;

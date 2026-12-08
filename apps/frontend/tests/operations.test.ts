@@ -59,9 +59,9 @@ describe("Pending operation HTTP handling", () => {
     });
     expect(pending).toBe(1);
     expect(result.orderId).toBe("o1");
-    expect(calls[0]!.url).toBe("/orders");
+    expect(calls[0]!.url).toBe("/api/orders");
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
-    expect(calls.filter((call) => call.url === "/operations/op1")).toHaveLength(
+    expect(calls.filter((call) => call.url === "/api/operations/op1")).toHaveLength(
       2,
     );
   });
