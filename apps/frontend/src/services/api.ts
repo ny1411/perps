@@ -6,6 +6,7 @@ import type {
   MarketCatalogItem,
   MarketFeedConfig,
   OrderTimeInForce,
+  UserSnapshotEvent,
 } from '../types/exchange';
 
 export const API_BASE = '/api';
@@ -596,6 +597,14 @@ export async function apiGetDashboard(token: string) {
     token,
     retry: 1,
   });
+}
+
+export async function apiGetAccount(token: string) {
+  return request<{
+    status: string;
+    user: { id: string; username: string; email: string };
+    account: UserSnapshotEvent;
+  }>('/account', { method: 'GET', token, retry: 1 });
 }
 
 // 4. POST /onramp

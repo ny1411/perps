@@ -19,6 +19,7 @@ import {
   type LiquidationRecord,
   type MarketInfo,
   type Position,
+  type UserSnapshotEvent,
 } from '../../types/exchange';
 import { motion } from 'framer-motion';
 import {
@@ -26,7 +27,7 @@ import {
   apiGetDashboard,
   apiGetInsuranceFund,
   apiGetLiquidations,
-  apiGetOpenPositions,
+  apiGetAccount,
   isAuthenticated,
   safeApiCall,
 } from '../../services/api';
@@ -71,6 +72,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const [riskError, setRiskError] = useState<string | null>(null);
 
   const clientRef = useRef<MarketDataClient | null>(null);
+  const accountRevision = useRef(0);
   const marketsRef = useRef<MarketInfo[]>([]);
 
   useEffect(() => {
@@ -92,6 +94,23 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     [positions]
   );
 
+  const applyAccountSnapshot = useCallback((snapshot: UserSnapshotEvent) => {
+    accountRevision.current += 1;
+    const available = parseFloat(snapshot.availableBalance) || 0;
+    const locked = parseFloat(snapshot.lockedBalance) || 0;
+    setAvailableMargin(available);
+    setLockedMargin(locked);
+    setBalance(available + locked);
+    setPositions(
+      snapshot.positions.map((pos) =>
+        mapEnginePositionToPosition(
+          pos,
+          marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
+        )
+      )
+    );
+  }, []);
+
   const fetchDashboardData = useCallback(async () => {
     const savedToken = localStorage.getItem('perps_token');
 
@@ -109,23 +128,17 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
       setMarkets((prev) => mergeMarketCatalog(prev, dashRes.markets!));
     }
 
-    const [posRes] = await safeApiCall(apiGetOpenPositions(savedToken));
-    if (posRes) {
-      setPositions(
-        posRes.positions.map((pos) =>
-          mapEnginePositionToPosition(
-            pos,
-            marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
-          )
-        )
-      );
+    const revision = ++accountRevision.current;
+    const [accountRes] = await safeApiCall(apiGetAccount(savedToken));
+    if (accountRes && accountRevision.current === revision && localStorage.getItem('perps_token') === savedToken) {
+      applyAccountSnapshot(accountRes.account);
     }
 
     const [liqRes] = await safeApiCall(apiGetLiquidations(savedToken, { limit: 50 }));
     if (liqRes) {
       setLiquidations(liqRes.liquidations);
     }
-  }, []);
+  }, [applyAccountSnapshot]);
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -145,6 +158,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 
     client.onConnectionChange((connected) => {
       setIsWsConnected(connected);
+      if (connected) void fetchDashboardData();
     });
 
     client.onOrderbook((data) => {
@@ -206,21 +220,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
       }
     });
 
-    client.onUserSnapshot((snapshot) => {
-      const available = parseFloat(snapshot.availableBalance) || 0;
-      const locked = parseFloat(snapshot.lockedBalance) || 0;
-      setAvailableMargin(available);
-      setLockedMargin(locked);
-      setBalance(available + locked);
-      setPositions(
-        snapshot.positions.map((pos) =>
-          mapEnginePositionToPosition(
-            pos,
-            marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
-          )
-        )
-      );
-    });
+    client.onUserSnapshot(applyAccountSnapshot);
 
     client.connect({
       watchSymbols: marketsRef.current.map((m) => m.symbol),
@@ -273,10 +273,9 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     void fetchDashboardData();
   };
 
-  const handleDepositSuccess = (newAmount: number) => {
-    setBalance((prev) => prev + newAmount);
-    setAvailableMargin((prev) => prev + newAmount);
+  const handleDepositSuccess = () => {
     setDepositOpen(false);
+    void fetchDashboardData();
   };
 
   const handleSelectMarket = (market: MarketInfo | string) => {

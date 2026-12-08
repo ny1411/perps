@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BrowserRouter,
   Routes,
@@ -16,7 +16,7 @@ import { AdminConsole } from './components/AdminConsole';
 import {
   apiGetInsuranceFund,
   apiGetLiquidations,
-  apiGetOpenPositions,
+  apiGetAccount,
   apiOnramp,
   isAuthenticated,
   safeApiCall,
@@ -169,6 +169,7 @@ const ProfilePage: React.FC = () => {
   const [profileError, setProfileError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const accountRevision = useRef(0);
   const [availableBalance, setAvailableBalance] = useState(0);
   const [lockedBalance, setLockedBalance] = useState(0);
   const [positions, setPositions] = useState<Position[]>([]);
@@ -183,9 +184,12 @@ const ProfilePage: React.FC = () => {
     if (ifData) setInsuranceFund(ifData.insuranceFund);
 
     if (!token) return;
-    const [posData] = await safeApiCall(apiGetOpenPositions(token));
-    if (posData) {
-      setPositions(posData.positions.map((pos) => mapEnginePositionToPosition(pos)));
+    const revision = ++accountRevision.current;
+    const [accountData] = await safeApiCall(apiGetAccount(token));
+    if (accountData && accountRevision.current === revision && localStorage.getItem('perps_token') === token) {
+      setAvailableBalance(Number(accountData.account.availableBalance));
+      setLockedBalance(Number(accountData.account.lockedBalance));
+      setPositions(accountData.account.positions.map((pos) => mapEnginePositionToPosition(pos)));
     }
     const [liqData] = await safeApiCall(apiGetLiquidations(token, { limit: 50 }));
     if (liqData) {
@@ -196,7 +200,11 @@ const ProfilePage: React.FC = () => {
   useEffect(() => {
     void loadAccountAndRisk();
     const client = new MarketDataClient();
+    client.onConnectionChange((connected) => {
+      if (connected) void loadAccountAndRisk();
+    });
     client.onUserSnapshot((snap) => {
+      accountRevision.current += 1;
       setAvailableBalance(parseFloat(snap.availableBalance) || 0);
       setLockedBalance(parseFloat(snap.lockedBalance) || 0);
       setPositions(snap.positions.map((pos) => mapEnginePositionToPosition(pos)));
@@ -218,10 +226,7 @@ const ProfilePage: React.FC = () => {
     try {
       const data = await apiOnramp(token, profileAmount, () => setProfileMessage('Operation is pending'));
       setProfileMessage(data.message || 'Balance deposited');
-      const amt = parseFloat(profileAmount);
-      if (Number.isFinite(amt) && amt > 0) {
-        setAvailableBalance((prev) => prev + amt);
-      }
+      await loadAccountAndRisk();
     } catch (e: any) {
       setProfileError(e?.message || 'Deposit failed');
     } finally {

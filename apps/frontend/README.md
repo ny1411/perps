@@ -24,7 +24,7 @@ Frontend API requests use `/api` (for example, `/api/dashboard`). Vite strips th
 
 ## Remaining Implementation & Current Mismatches
 
-- **Dashboard payload:** Backend `GET /dashboard` only returns `{ markets }`, whereas `apiGetDashboard`, `BackpackDashboard`, and `TradingTerminal` also expect `balance`, `availableMargin`, and `unrealizedPnl`.
+- **Account snapshots:** Dashboard, trading terminal, and profile fetch authenticated `GET /account` on load, WebSocket reconnect, and after deposits. Private `user_snapshot` events keep balances and positions live. Deposits refresh authoritative balances instead of adding to local state.
 - **WebSocket gaps (`src/services/websocket.ts`):** `MarketDataClient` connects to `ws://localhost:8080` and subscribes to `depth.<symbol>` and `trade.<symbol>`, but only parses `orderbook_snapshot`—it does not send `AUTH`, subscribe to `balance`, or consume live `trade` frames. When disconnected, it runs a client-side simulated book/trade feed.
 - **Simulated / local UI state:** `TradingTerminal` and `OrderForm` fall back to hardcoded `DEFAULT_MARKETS` (including mock TradFi entries in `MarketsTable`), optimistically populate `positions`/`openOrders` locally on order submission, and ignore TP/SL inputs (`OrderForm`).
 - **UI placeholders & unused files:** `PositionsTable` disables position closing (`Close unavailable`) and shows a placeholder for `Trade History`; `BackpackDashboard` `lend`/`bp` tabs are placeholders; `apps/frontend/main.js` and `apps/frontend/static/` are legacy unused static assets alongside the Vite app (`index.html`, `styles.css`, `src/`).

@@ -13,6 +13,7 @@ import {
   type Trade,
   type UserBalance,
   type UserSession,
+  type UserSnapshotEvent,
 } from '../types/exchange';
 import { MarketDataClient } from '../services/websocket';
 import { Header } from './Header';
@@ -28,7 +29,7 @@ import {
   apiGetDashboard,
   apiGetInsuranceFund,
   apiGetLiquidations,
-  apiGetOpenPositions,
+  apiGetAccount,
   decodeJwt,
   isAuthenticated,
 } from '../services/api';
@@ -81,6 +82,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   const [isWsConnected, setIsWsConnected] = useState(false);
 
   const clientRef = useRef<MarketDataClient | null>(null);
+  const accountRevision = useRef(0);
   const currentMarketRef = useRef<MarketInfo | null>(null);
   const marketsRef = useRef<MarketInfo[]>([]);
 
@@ -100,6 +102,37 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     return map;
   }, [markets]);
 
+  const applyAccountSnapshot = useCallback((snapshot: UserSnapshotEvent) => {
+    accountRevision.current += 1;
+    const available = parseFloat(snapshot.availableBalance) || 0;
+    const locked = parseFloat(snapshot.lockedBalance) || 0;
+    const total = available + locked;
+
+    setSession((prev) => ({
+      ...prev,
+      userId: snapshot.userId,
+      balance: total,
+      availableMargin: available,
+      lockedMargin: locked,
+    }));
+    setBalances([
+      {
+        currency: 'USDC',
+        total,
+        available,
+        locked,
+      },
+    ]);
+    setPositions(
+      snapshot.positions.map((pos) =>
+        mapEnginePositionToPosition(
+          pos,
+          marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
+        )
+      )
+    );
+  }, []);
+
   const loadRiskAndPositions = useCallback(async () => {
     const token = localStorage.getItem('perps_token');
     const tasks: Promise<unknown>[] = [
@@ -109,17 +142,13 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     ];
 
     if (token) {
+      const revision = ++accountRevision.current;
       tasks.push(
-        apiGetOpenPositions(token)
+        apiGetAccount(token)
           .then((res) => {
-            setPositions(
-              res.positions.map((pos) =>
-                mapEnginePositionToPosition(
-                  pos,
-                  marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
-                )
-              )
-            );
+            if (accountRevision.current === revision && localStorage.getItem('perps_token') === token) {
+              applyAccountSnapshot(res.account);
+            }
           })
           .catch(() => {})
       );
@@ -131,7 +160,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     }
 
     await Promise.all(tasks);
-  }, []);
+  }, [applyAccountSnapshot]);
 
   const loadMarkets = useCallback(async () => {
     const token = localStorage.getItem('perps_token');
@@ -211,6 +240,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
 
     client.onConnectionChange((connected) => {
       setIsWsConnected(connected);
+      if (connected) void loadRiskAndPositions();
     });
 
     client.onOrderbook((data) => {
@@ -279,35 +309,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
       setTrades((prev) => [trade, ...prev.slice(0, 49)]);
     });
 
-    client.onUserSnapshot((snapshot) => {
-      const available = parseFloat(snapshot.availableBalance) || 0;
-      const locked = parseFloat(snapshot.lockedBalance) || 0;
-      const total = available + locked;
-
-      setSession((prev) => ({
-        ...prev,
-        userId: snapshot.userId,
-        balance: total,
-        availableMargin: available,
-        lockedMargin: locked,
-      }));
-      setBalances([
-        {
-          currency: 'USDC',
-          total,
-          available,
-          locked,
-        },
-      ]);
-      setPositions(
-        snapshot.positions.map((pos) =>
-          mapEnginePositionToPosition(
-            pos,
-            marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
-          )
-        )
-      );
-    });
+    client.onUserSnapshot(applyAccountSnapshot);
 
     client.connect({
       marketSymbol: currentMarketRef.current?.symbol,
@@ -389,23 +391,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     }
   };
 
-  const handleDepositSuccess = (amount: number) => {
-    setSession((prev) => ({
-      ...prev,
-      balance: prev.balance + amount,
-      availableMargin: prev.availableMargin + amount,
-    }));
-    setBalances((prev) =>
-      prev.map((b) =>
-        b.currency === 'USDC'
-          ? {
-              ...b,
-              total: b.total + amount,
-              available: b.available + amount,
-            }
-          : b
-      )
-    );
+  const handleDepositSuccess = () => {
+    void loadRiskAndPositions();
   };
 
   const handleOrderSuccess = (outcome: SubmittedOrderOutcome) => {
