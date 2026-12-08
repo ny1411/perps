@@ -1,89 +1,38 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MarketInfo, OrderbookSnapshot, Trade, Position, OpenOrder, UserBalance, UserSession, formatFundingCountdown, mergeMarketCatalog } from '../types/exchange';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  computeHyperliquidRisk,
+  formatFundingCountdown,
+  mapEnginePositionToPosition,
+  mergeMarketCatalog,
+  type InsuranceFundSnapshot,
+  type LiquidationRecord,
+  type MarketInfo,
+  type OpenOrder,
+  type OrderbookSnapshot,
+  type Position,
+  type Trade,
+  type UserBalance,
+  type UserSession,
+} from '../types/exchange';
 import { MarketDataClient } from '../services/websocket';
 import { Header } from './Header';
 import { Chart } from './Chart';
 import { OrderBook } from './OrderBook';
-import { OrderForm } from './OrderForm';
+import { OrderForm, type SubmittedOrderOutcome } from './OrderForm';
 import { PositionsTable } from './PositionsTable';
 import { AuthModal } from './AuthModal';
 import { OnrampModal } from './OnrampModal';
-import { apiGetDashboard, isAuthenticated } from '../services/api';
-
-const DEFAULT_MARKETS: MarketInfo[] = [
-  {
-    id: 'SOL-PERP',
-    symbol: 'SOL-PERP',
-    baseAsset: 'SOL',
-    quoteAsset: 'USDC',
-    markPrice: 182.45,
-    indexPrice: 182.42,
-    change24h: 4.82,
-    high24h: 185.10,
-    low24h: 173.80,
-    volume24h: 412500000,
-    fundingRate: 0.00012,
-    fundingCountdown: '34:12',
-    openInterest: 84200000,
-    maxLeverage: 50,
-    stepSize: 0.01,
-    tickSize: 0.01,
-  },
-  {
-    id: 'BTC-PERP',
-    symbol: 'BTC-PERP',
-    baseAsset: 'BTC',
-    quoteAsset: 'USDC',
-    markPrice: 92450.00,
-    indexPrice: 92430.50,
-    change24h: 2.15,
-    high24h: 93800.00,
-    low24h: 90200.00,
-    volume24h: 1850000000,
-    fundingRate: 0.00008,
-    fundingCountdown: '34:12',
-    openInterest: 320000000,
-    maxLeverage: 50,
-    stepSize: 0.001,
-    tickSize: 0.1,
-  },
-  {
-    id: 'ETH-PERP',
-    symbol: 'ETH-PERP',
-    baseAsset: 'ETH',
-    quoteAsset: 'USDC',
-    markPrice: 3320.50,
-    indexPrice: 3319.80,
-    change24h: -1.24,
-    high24h: 3410.00,
-    low24h: 3280.00,
-    volume24h: 740000000,
-    fundingRate: 0.00005,
-    fundingCountdown: '34:12',
-    openInterest: 145000000,
-    maxLeverage: 50,
-    stepSize: 0.01,
-    tickSize: 0.05,
-  },
-  {
-    id: 'SUI-PERP',
-    symbol: 'SUI-PERP',
-    baseAsset: 'SUI',
-    quoteAsset: 'USDC',
-    markPrice: 3.15,
-    indexPrice: 3.14,
-    change24h: 8.42,
-    high24h: 3.28,
-    low24h: 2.88,
-    volume24h: 185000000,
-    fundingRate: 0.00015,
-    fundingCountdown: '34:12',
-    openInterest: 42000000,
-    maxLeverage: 20,
-    stepSize: 0.1,
-    tickSize: 0.001,
-  },
-];
+import { AdminModal } from './AdminModal';
+import {
+  apiCreateOrder,
+  apiGetDashboard,
+  apiGetInsuranceFund,
+  apiGetLiquidations,
+  apiGetOpenPositions,
+  decodeJwt,
+  isAuthenticated,
+} from '../services/api';
+import { ShieldAlert } from 'lucide-react';
 
 interface TradingTerminalProps {
   onBackToLanding: () => void;
@@ -91,25 +40,37 @@ interface TradingTerminalProps {
   onNavigate?: (path: string) => void;
 }
 
-export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLanding, marketSlug, onNavigate }) => {
-  const [markets, setMarkets] = useState<MarketInfo[]>(DEFAULT_MARKETS);
-  const [currentMarket, setCurrentMarket] = useState<MarketInfo>(DEFAULT_MARKETS[0]);
+export const TradingTerminal: React.FC<TradingTerminalProps> = ({
+  onBackToLanding,
+  marketSlug,
+  onNavigate,
+}) => {
+  const [markets, setMarkets] = useState<MarketInfo[]>([]);
+  const [marketsLoaded, setMarketsLoaded] = useState(false);
+  const [currentMarket, setCurrentMarket] = useState<MarketInfo | null>(null);
   const [orderbook, setOrderbook] = useState<OrderbookSnapshot | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [selectedPrice, setSelectedPrice] = useState<number | null>(null);
 
-  // User session state
-  const [session, setSession] = useState<UserSession>({
-    token: null,
-    userId: null,
-    username: null,
-    balance: 0,
-    availableMargin: 0,
-    lockedMargin: 0,
+  const [session, setSession] = useState<UserSession>(() => {
+    const token = localStorage.getItem('perps_token');
+    const username = localStorage.getItem('perps_username');
+    const decoded = token ? decodeJwt(token) : null;
+    const userId = localStorage.getItem('perps_userId') || decoded?.userId || null;
+    return {
+      token,
+      userId,
+      username,
+      balance: 0,
+      availableMargin: 0,
+      lockedMargin: 0,
+    };
   });
 
   const [positions, setPositions] = useState<Position[]>([]);
   const [openOrders, setOpenOrders] = useState<OpenOrder[]>([]);
+  const [liquidations, setLiquidations] = useState<LiquidationRecord[]>([]);
+  const [insuranceFund, setInsuranceFund] = useState<InsuranceFundSnapshot | null>(null);
   const [balances, setBalances] = useState<UserBalance[]>([
     { currency: 'USDC', total: 0, available: 0, locked: 0 },
   ]);
@@ -120,155 +81,262 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
   const [isWsConnected, setIsWsConnected] = useState(false);
 
   const clientRef = useRef<MarketDataClient | null>(null);
+  const currentMarketRef = useRef<MarketInfo | null>(null);
+  const marketsRef = useRef<MarketInfo[]>([]);
 
   useEffect(() => {
-    if (marketSlug) {
-      const found = markets.find((m) => m.slug?.toLowerCase() === marketSlug.toLowerCase() || m.id.toLowerCase() === marketSlug.toLowerCase() || m.symbol.toLowerCase() === marketSlug.toLowerCase() || m.baseAsset.toLowerCase() === marketSlug.toLowerCase());
-      if (found) setCurrentMarket(found);
+    currentMarketRef.current = currentMarket;
+  }, [currentMarket]);
+
+  useEffect(() => {
+    marketsRef.current = markets;
+  }, [markets]);
+
+  const marketsById = useMemo(() => {
+    const map: Record<string, MarketInfo> = {};
+    for (const m of markets) {
+      map[m.id] = m;
     }
+    return map;
+  }, [markets]);
+
+  const loadRiskAndPositions = useCallback(async () => {
+    const token = localStorage.getItem('perps_token');
+    const tasks: Promise<unknown>[] = [
+      apiGetInsuranceFund()
+        .then((res) => setInsuranceFund(res.insuranceFund))
+        .catch(() => {}),
+    ];
+
+    if (token) {
+      tasks.push(
+        apiGetOpenPositions(token)
+          .then((res) => {
+            setPositions(
+              res.positions.map((pos) =>
+                mapEnginePositionToPosition(
+                  pos,
+                  marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
+                )
+              )
+            );
+          })
+          .catch(() => {})
+      );
+      tasks.push(
+        apiGetLiquidations(token, { limit: 50 })
+          .then((res) => setLiquidations(res.liquidations))
+          .catch(() => {})
+      );
+    }
+
+    await Promise.all(tasks);
+  }, []);
+
+  const loadMarkets = useCallback(async () => {
+    const token = localStorage.getItem('perps_token');
+    if (!token) {
+      setMarketsLoaded(true);
+      return;
+    }
+    try {
+      const data = await apiGetDashboard(token);
+      if (Array.isArray(data.markets)) {
+        setMarkets((prev) => mergeMarketCatalog(prev, data.markets!));
+      }
+    } catch (error) {
+      console.error('Unable to load market catalogue:', error);
+    } finally {
+      setMarketsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadMarkets();
+    void loadRiskAndPositions();
+  }, [loadMarkets, loadRiskAndPositions]);
+
+  // Select matching market from URL or default to first catalog market
+  useEffect(() => {
+    if (markets.length === 0) {
+      setCurrentMarket(null);
+      return;
+    }
+
+    if (marketSlug) {
+      const needle = marketSlug.toLowerCase();
+      const found = markets.find(
+        (m) =>
+          m.slug?.toLowerCase() === needle ||
+          m.id.toLowerCase() === needle ||
+          m.symbol.toLowerCase() === needle ||
+          m.baseAsset.toLowerCase() === needle
+      );
+      if (found) {
+        setCurrentMarket((prev) => (prev?.id === found.id ? prev : found));
+        return;
+      }
+    }
+
+    setCurrentMarket((prev) => {
+      if (prev && markets.some((m) => m.id === prev.id)) return prev;
+      return markets[0] ?? null;
+    });
   }, [marketSlug, markets]);
 
-  // Check saved token on load
+  // Keep funding countdown ticking smoothly
   useEffect(() => {
-    const savedToken = localStorage.getItem('perps_token');
-    const savedUser = localStorage.getItem('perps_username');
-    if (savedToken) {
-      setSession((prev) => ({
-        ...prev,
-        token: savedToken,
-        username: savedUser || 'Trader',
-      }));
-    }
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setMarkets((prev) =>
+        prev.map((m) =>
+          m.nextFundingTime != null
+            ? { ...m, fundingCountdown: formatFundingCountdown(m.nextFundingTime, now) }
+            : m
+        )
+      );
+      setCurrentMarket((prev) =>
+        prev && prev.nextFundingTime != null
+          ? { ...prev, fundingCountdown: formatFundingCountdown(prev.nextFundingTime, now) }
+          : prev
+      );
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
 
+  // Initialize authenticated WebSocket connection
   useEffect(() => {
-    const token = localStorage.getItem('perps_token');
-    if (!token) return;
-    apiGetDashboard(token).then((data) => {
-      setSession((prev) => {
-        const balance = data.balance !== undefined ? parseFloat(data.balance) || 0 : prev.balance;
-        const availableMargin = data.availableMargin !== undefined
-          ? parseFloat(data.availableMargin) || 0
-          : prev.availableMargin;
-        return {
-          ...prev,
-          balance,
-          availableMargin,
-          lockedMargin: data.balance !== undefined || data.availableMargin !== undefined
-            ? Math.max(balance - availableMargin, 0)
-            : prev.lockedMargin,
-        };
-      });
-      if (data.balance !== undefined || data.availableMargin !== undefined) {
-        const total = data.balance !== undefined ? parseFloat(data.balance) || 0 : undefined;
-        const available = data.availableMargin !== undefined
-          ? parseFloat(data.availableMargin) || 0
-          : undefined;
-        setBalances((prev) => {
-          const usdcBalance = {
-            currency: 'USDC',
-            total: total ?? prev.find((balance) => balance.currency === 'USDC')?.total ?? 0,
-            available: available ?? prev.find((balance) => balance.currency === 'USDC')?.available ?? 0,
-            locked: Math.max(
-              (total ?? prev.find((balance) => balance.currency === 'USDC')?.total ?? 0) -
-                (available ?? prev.find((balance) => balance.currency === 'USDC')?.available ?? 0),
-              0,
-            ),
-          };
-          return [usdcBalance, ...prev.filter((balance) => balance.currency !== 'USDC')];
-        });
-      }
-      if (data.markets) setMarkets(mergeMarketCatalog(DEFAULT_MARKETS, data.markets));
-    }).catch((error) => console.error('Unable to load market catalogue:', error));
-  }, []);
-
-  // Initialize market data WebSocket client
-  useEffect(() => {
-    const client = new MarketDataClient('ws://localhost:8080');
+    const client = new MarketDataClient();
     clientRef.current = client;
 
-    client.onOrderbook((data) => {
-      setOrderbook(data);
+    client.onConnectionChange((connected) => {
+      setIsWsConnected(connected);
+    });
 
+    client.onOrderbook((data) => {
       const applySnapshotToMarket = (market: MarketInfo): MarketInfo => {
-        if (market.id !== data.marketId) return market;
+        if (market.id !== data.marketId && market.symbol !== data.symbol) return market;
         return {
           ...market,
           markPrice: data.markPrice ?? market.markPrice,
           indexPrice: data.indexPrice ?? market.indexPrice,
+          lastTradedPrice: data.lastTradedPrice ?? market.lastTradedPrice,
+          isOracleHealthy: data.isOracleHealthy ?? market.isOracleHealthy,
           fundingRate: data.fundingRate ?? market.fundingRate,
-          fundingCountdown: data.nextFundingTime != null
-            ? formatFundingCountdown(data.nextFundingTime)
-            : market.fundingCountdown,
+          fundingPeriodHours: data.fundingPeriodHours ?? market.fundingPeriodHours,
+          nextFundingTime: data.nextFundingTime ?? market.nextFundingTime,
+          fundingCountdown:
+            data.nextFundingTime != null
+              ? formatFundingCountdown(data.nextFundingTime)
+              : market.fundingCountdown,
           maxLeverage: data.maxLeverage ?? market.maxLeverage,
         };
       };
 
-      setCurrentMarket(applySnapshotToMarket);
       setMarkets((prev) => prev.map(applySnapshotToMarket));
+      setCurrentMarket((prev) => (prev ? applySnapshotToMarket(prev) : prev));
 
-      if (data.markPrice) {
-        // Update active positions PnL
+      const active = currentMarketRef.current;
+      if (
+        active &&
+        (data.marketId === active.id || (data.symbol && data.symbol === active.symbol))
+      ) {
+        setOrderbook(data);
+      }
+
+      if (data.markPrice !== null && data.markPrice > 0) {
+        const liveMark = data.markPrice;
         setPositions((prev) =>
           prev.map((pos) => {
-            if (pos.marketId === data.marketId && data.markPrice) {
-              const pnl =
-                pos.side === 'long'
-                  ? (data.markPrice - pos.entryPrice) * pos.size
-                  : (pos.entryPrice - data.markPrice) * pos.size;
-              const pnlPercent = (pnl / pos.margin) * 100;
-              return {
-                ...pos,
-                markPrice: data.markPrice,
-                pnl,
-                pnlPercent,
-              };
-            }
-            return pos;
+            if (pos.marketId !== data.marketId && pos.symbol !== data.symbol) return pos;
+            const pnl =
+              pos.side === 'long'
+                ? (liveMark - pos.entryPrice) * pos.size
+                : (pos.entryPrice - liveMark) * pos.size;
+            const pnlPercent = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
+            const risk = computeHyperliquidRisk({
+              side: pos.side,
+              qty: pos.size,
+              entryPrice: pos.entryPrice,
+              isolatedMargin: pos.margin,
+              markPrice: liveMark,
+              maxLeverage: data.maxLeverage ?? 50,
+            });
+            return {
+              ...pos,
+              markPrice: liveMark,
+              pnl,
+              pnlPercent,
+              liquidationPrice: risk.liquidationPrice,
+              bankruptcyPrice: risk.bankruptcyPrice,
+            };
           })
         );
       }
     });
 
     client.onTrade((trade) => {
-      setTrades((prev) => [trade, ...prev.slice(0, 40)]);
+      setTrades((prev) => [trade, ...prev.slice(0, 49)]);
     });
 
-    client.connect(currentMarket.symbol, currentMarket.markPrice);
+    client.onUserSnapshot((snapshot) => {
+      const available = parseFloat(snapshot.availableBalance) || 0;
+      const locked = parseFloat(snapshot.lockedBalance) || 0;
+      const total = available + locked;
 
-    const checkInterval = setInterval(() => {
-      setIsWsConnected(client.getConnectedStatus());
-    }, 2000);
+      setSession((prev) => ({
+        ...prev,
+        userId: snapshot.userId,
+        balance: total,
+        availableMargin: available,
+        lockedMargin: locked,
+      }));
+      setBalances([
+        {
+          currency: 'USDC',
+          total,
+          available,
+          locked,
+        },
+      ]);
+      setPositions(
+        snapshot.positions.map((pos) =>
+          mapEnginePositionToPosition(
+            pos,
+            marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
+          )
+        )
+      );
+    });
+
+    client.connect({
+      marketSymbol: currentMarketRef.current?.symbol,
+      watchSymbols: marketsRef.current.map((m) => m.symbol),
+      token: localStorage.getItem('perps_token'),
+    });
 
     return () => {
-      clearInterval(checkInterval);
       client.disconnect();
     };
   }, []);
 
+  // Update active market & watched depth subscriptions only when market catalog symbols or active selection change
+  const watchedSymbolsKey = markets.map((m) => m.symbol).join('|');
   useEffect(() => {
-    if (clientRef.current) {
-      clientRef.current.setMarket(currentMarket.symbol, currentMarket.markPrice);
-    }
-  }, [currentMarket.id, currentMarket.symbol]);
+    const client = clientRef.current;
+    if (!client) return;
+    client.setWatchedMarkets(watchedSymbolsKey ? watchedSymbolsKey.split('|') : []);
+    client.setMarket(currentMarket?.symbol ?? null);
+  }, [currentMarket?.id, currentMarket?.symbol, watchedSymbolsKey]);
 
-  // Handle market switch
-  const handleSelectMarket = (m: MarketInfo) => {
-    setCurrentMarket(m);
+  // Clear cross-market book/trades when switching active market
+  useEffect(() => {
+    setOrderbook(null);
+    setTrades([]);
     setSelectedPrice(null);
-    clientRef.current?.setMarket(m.symbol, m.markPrice);
-  };
+  }, [currentMarket?.id]);
 
-  const handleAuthSuccess = (token: string, username: string) => {
-    localStorage.setItem('perps_token', token);
-    localStorage.setItem('perps_username', username);
-    setSession((prev) => ({
-      ...prev,
-      token,
-      username,
-    }));
-  };
-
+  // Redirect to landing if session expires
   useEffect(() => {
     if (!isAuthenticated()) {
       if (onNavigate) {
@@ -279,15 +347,41 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
     }
   }, [session.token, onNavigate, onBackToLanding]);
 
+  const handleSelectMarket = (m: MarketInfo) => {
+    setCurrentMarket(m);
+    if (onNavigate && m.slug) {
+      onNavigate(`/${encodeURIComponent(m.slug)}`);
+    }
+  };
+
+  const handleAuthSuccess = (token: string, username: string, userId?: string) => {
+    localStorage.setItem('perps_token', token);
+    localStorage.setItem('perps_username', username);
+    if (userId) localStorage.setItem('perps_userId', userId);
+    setSession((prev) => ({
+      ...prev,
+      token,
+      userId: userId ?? prev.userId,
+      username,
+    }));
+    clientRef.current?.setAuthToken(token);
+    void loadMarkets();
+    void loadRiskAndPositions();
+  };
+
   const handleLogout = () => {
     localStorage.removeItem('perps_token');
     localStorage.removeItem('perps_username');
     localStorage.removeItem('perps_userId');
-    setSession((prev) => ({
-      ...prev,
+    clientRef.current?.setAuthToken(null);
+    setSession({
       token: null,
+      userId: null,
       username: null,
-    }));
+      balance: 0,
+      availableMargin: 0,
+      lockedMargin: 0,
+    });
     if (onNavigate) {
       onNavigate('/');
     } else {
@@ -296,14 +390,11 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
   };
 
   const handleDepositSuccess = (amount: number) => {
-    setSession((prev) => {
-      const newBal = prev.balance + amount;
-      return {
-        ...prev,
-        balance: newBal,
-        availableMargin: prev.availableMargin + amount,
-      };
-    });
+    setSession((prev) => ({
+      ...prev,
+      balance: prev.balance + amount,
+      availableMargin: prev.availableMargin + amount,
+    }));
     setBalances((prev) =>
       prev.map((b) =>
         b.currency === 'USDC'
@@ -317,49 +408,70 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
     );
   };
 
-  const handleOrderSuccess = (order: any) => {
-    if (order.status === 'Open') {
-      setOpenOrders((prev) => [order, ...prev]);
-    } else {
-      // Market order executed directly into position
-      const margin = parseFloat(order.initialMargin) || 100;
-      setPositions((prev) => [
+  const handleOrderSuccess = (outcome: SubmittedOrderOutcome) => {
+    if (outcome.status === 'Open' || outcome.status === 'PartiallyFilled') {
+      setOpenOrders((prev) => [
         {
-          id: 'pos-' + Math.random().toString(36).substring(2, 7),
-          marketId: order.marketId,
-          symbol: order.symbol,
-          side: order.side === 'buy' ? 'long' : 'short',
-          size: order.qty,
-          entryPrice: order.price,
-          markPrice: order.price,
-          liquidationPrice:
-            order.side === 'buy'
-              ? order.price * (1 - 0.9 / order.leverage)
-              : order.price * (1 + 0.9 / order.leverage),
-          margin: margin,
-          leverage: order.leverage,
-          pnl: 0,
-          pnlPercent: 0,
+          id: outcome.id,
+          marketId: outcome.marketId,
+          symbol: outcome.symbol,
+          type: outcome.type,
+          timeInForce: outcome.timeInForce,
+          side: outcome.side,
+          price: outcome.price,
+          qty: outcome.qty,
+          filledQty: outcome.filledQty,
+          status: outcome.status === 'PartiallyFilled' ? 'PartiallyFilled' : 'Open',
+          timestamp: outcome.timestamp,
         },
         ...prev,
       ]);
+    }
 
-      // Deduct margin from available balance
-      setSession((prev) => ({
-        ...prev,
-        availableMargin: Math.max(0, prev.availableMargin - margin),
-        lockedMargin: prev.lockedMargin + margin,
-      }));
+    if (outcome.filledQty > 0 || outcome.status !== 'Open') {
+      void loadRiskAndPositions();
     }
   };
 
   const handleCancelOrder = (orderId: string) => {
     setOpenOrders((prev) => prev.filter((o) => o.id !== orderId));
+    void loadRiskAndPositions();
   };
 
+  const handleClosePosition = async (pos: Position) => {
+    const token = session.token || localStorage.getItem('perps_token');
+    if (!token) {
+      setAuthModalOpen(true);
+      return;
+    }
+    const maxLev = marketsById[pos.marketId]?.maxLeverage || 50;
+    const clampedLev = Math.min(Math.max(1, Math.round(pos.leverage)), maxLev);
+    const res = await apiCreateOrder(token, {
+      marketId: pos.marketId,
+      orderType: 'market',
+      time_in_force: 'ioc',
+      side: pos.side === 'long' ? 'sell' : 'buy',
+      qty: String(pos.size),
+      leverage: String(clampedLev),
+    });
+
+    if (res.message === 'Order did not complete') {
+      throw new Error('No resting liquidity within ±2.5% mark price bound to close position.');
+    }
+
+    await loadRiskAndPositions();
+  };
+
+  const activePosition = useMemo(
+    () =>
+      currentMarket
+        ? positions.find((p) => p.marketId === currentMarket.id) ?? null
+        : null,
+    [currentMarket, positions]
+  );
+
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#0a0b0e] text-white overflow-hidden font-sans">
-      {/* 1. Header with Tickers & Actions */}
+    <div className="flex flex-col min-h-screen md:h-screen w-screen bg-[#0a0b0e] text-white md:overflow-hidden font-sans">
       <Header
         currentMarket={currentMarket}
         availableMarkets={markets}
@@ -367,63 +479,104 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
         userSession={session}
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenDeposit={() => setDepositModalOpen(true)}
-        onOpenAdmin={() => onNavigate ? onNavigate('/admin') : setAdminModalOpen(true)}
+        onOpenAdmin={() => setAdminModalOpen(true)}
+        onOpenProfile={onNavigate ? () => onNavigate('/profile') : undefined}
         onLogout={handleLogout}
         onBackToLanding={onBackToLanding}
-        onOpenDashboard={() => onNavigate ? onNavigate('/dashboard') : undefined}
+        onOpenDashboard={onNavigate ? () => onNavigate('/dashboard') : undefined}
         isWsConnected={isWsConnected}
+        oracleHealthy={orderbook?.isOracleHealthy ?? currentMarket?.isOracleHealthy}
       />
 
-      {/* 2. Main Workspace Layout */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
-        {/* Left Side: Chart (top) & Positions (bottom) */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <div className="flex-1 min-h-[300px]">
-            <Chart market={currentMarket} />
+      {marketsLoaded && markets.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md rounded-2xl border border-white/10 bg-[#121318] p-8 space-y-4">
+            <div className="w-12 h-12 rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 flex items-center justify-center mx-auto">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold">No Markets Initialized Yet</h2>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              The database returned zero perpetual markets. Create a market with weighted Binance and Backpack spot feeds via Market Control to start trading.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white cursor-pointer"
+              >
+                Open Market Control
+              </button>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/dashboard')}
+                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
+                >
+                  Back to Dashboard
+                </button>
+              )}
+            </div>
           </div>
-          <div className="h-60 min-h-[180px]">
-            <PositionsTable
-              positions={positions}
-              openOrders={openOrders}
-              balances={balances}
-              token={session.token}
-              onCancelOrder={handleCancelOrder}
+        </div>
+      ) : (
+        <div className="flex-1 flex flex-col md:flex-row md:overflow-hidden min-h-0">
+          {/* Left: Chart & Positions/Risk */}
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
+            <div className="flex-1 min-h-[280px]">
+              <Chart market={currentMarket} trades={trades} />
+            </div>
+            <div className="h-72 md:h-64 min-h-[210px]">
+              <PositionsTable
+                positions={positions}
+                openOrders={openOrders}
+                liquidations={liquidations}
+                insuranceFund={insuranceFund}
+                balances={balances}
+                recentTrades={trades}
+                marketsById={marketsById}
+                token={session.token}
+                onCancelOrder={handleCancelOrder}
+                onClosePosition={handleClosePosition}
+                onRefreshRisk={() => void loadRiskAndPositions()}
+                onOpenDeposit={() => setDepositModalOpen(true)}
+              />
+            </div>
+          </div>
+
+          {/* Center-Right: Order Book & Live Trades */}
+          <div className="w-full md:w-64 lg:w-72 h-80 md:h-full flex-shrink-0">
+            <OrderBook
+              orderbook={orderbook}
+              trades={trades}
+              market={currentMarket}
+              isWsConnected={isWsConnected}
+              onSelectPrice={(p) => setSelectedPrice(p)}
+            />
+          </div>
+
+          {/* Right: Order Form */}
+          <div className="w-full md:w-72 lg:w-80 h-auto md:h-full flex-shrink-0">
+            <OrderForm
+              market={currentMarket}
+              userSession={session}
+              openPosition={activePosition}
+              marketDataConnected={isWsConnected}
+              isOracleHealthy={orderbook?.isOracleHealthy ?? currentMarket?.isOracleHealthy}
+              selectedPrice={selectedPrice}
+              onOpenAuth={() => setAuthModalOpen(true)}
               onOpenDeposit={() => setDepositModalOpen(true)}
+              onOrderSuccess={handleOrderSuccess}
             />
           </div>
         </div>
+      )}
 
-        {/* Center-Right: Order Book & Trades */}
-        <div className="w-full md:w-64 lg:w-72 h-64 md:h-full flex-shrink-0">
-          <OrderBook
-            orderbook={orderbook}
-            trades={trades}
-            onSelectPrice={(p) => setSelectedPrice(p)}
-          />
-        </div>
-
-        {/* Right: Order Entry Form */}
-        <div className="w-full md:w-72 lg:w-80 h-auto md:h-full flex-shrink-0">
-          <OrderForm
-            market={currentMarket}
-            userSession={session}
-            marketDataConnected={isWsConnected}
-            selectedPrice={selectedPrice}
-            onOpenAuth={() => setAuthModalOpen(true)}
-            onOpenDeposit={() => setDepositModalOpen(true)}
-            onOrderSuccess={handleOrderSuccess}
-          />
-        </div>
-      </div>
-
-      {/* Authentication Modal */}
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
       />
 
-      {/* Onramp / Deposit Modal */}
       <OnrampModal
         isOpen={depositModalOpen}
         token={session.token}
@@ -431,7 +584,15 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({ onBackToLandin
         onDepositSuccess={handleDepositSuccess}
         onOpenAuth={() => setAuthModalOpen(true)}
       />
-      {adminModalOpen && <div className="fixed inset-0 z-50 bg-black/80 p-6" onClick={() => setAdminModalOpen(false)}><div onClick={(e) => e.stopPropagation()}><button className="mb-3 text-white" onClick={() => setAdminModalOpen(false)}>Close</button><p className="text-white">Admin tools are available at <a className="underline" href="/admin">/admin</a>.</p></div></div>}
+
+      <AdminModal
+        isOpen={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        onMarketMutated={() => {
+          void loadMarkets();
+          void loadRiskAndPositions();
+        }}
+      />
     </div>
   );
 };

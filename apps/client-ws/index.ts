@@ -2,6 +2,8 @@ import { createClient } from 'redis';
 import WebSocket, { WebSocketServer } from 'ws';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 
+console.log('Web Socket Server started');
+
 const subscriptions = new Map<string, Set<WebSocket>>();
 const authenticatedUsers = new WeakMap<WebSocket, string>();
 

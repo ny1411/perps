@@ -1,68 +1,109 @@
-import { OrderbookSnapshot, Trade } from '../types/exchange';
+import type { OrderbookSnapshot, Trade, UserSnapshotEvent } from '../types/exchange';
+
+const DEFAULT_WS_URL =
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_WS_URL ||
+  'ws://localhost:8080';
+
+function parseOptionalNumber(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatTradeTime(rawTime: unknown): string {
+  if (typeof rawTime === 'string' && rawTime.trim()) {
+    const parsed = Date.parse(rawTime);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+    }
+    return rawTime;
+  }
+  if (typeof rawTime === 'number' && Number.isFinite(rawTime)) {
+    return new Date(rawTime).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  }
+  return new Date().toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
 
 export class MarketDataClient {
   private ws: WebSocket | null = null;
   private url: string;
+  private token: string | null = null;
+  private isConnected = false;
+  private isAuthenticated = false;
+  private manuallyClosed = false;
+  private reconnectAttempts = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private activeSymbol: string | null = null;
+  private watchedDepthSymbols = new Set<string>();
+  private subscribedTopics = new Set<string>();
+
   private onOrderbookCallback: ((data: OrderbookSnapshot) => void) | null = null;
   private onTradeCallback: ((trade: Trade) => void) | null = null;
-  private isConnected = false;
-  private fallbackInterval: any = null;
-  private currentMarket: string = 'SOL-PERP';
-  private subscribedMarket: string | null = null;
-  private currentPrice: number = 182.45;
+  private onUserSnapshotCallback: ((snapshot: UserSnapshotEvent) => void) | null = null;
+  private onConnectionChangeCallback: ((connected: boolean) => void) | null = null;
+  private onErrorCallback: ((message: string) => void) | null = null;
 
-  constructor(url: string = 'ws://localhost:8080') {
+  constructor(url: string = DEFAULT_WS_URL) {
     this.url = url;
   }
 
-  public connect(marketSymbol: string = 'SOL-PERP', basePrice: number = 182.45) {
-    this.currentMarket = marketSymbol;
-    this.currentPrice = basePrice;
+  public connect(options?: {
+    marketSymbol?: string;
+    watchSymbols?: string[];
+    token?: string | null;
+  }) {
+    this.manuallyClosed = false;
+    if (options?.marketSymbol) {
+      this.activeSymbol = options.marketSymbol;
+    }
+    if (options?.watchSymbols) {
+      this.watchedDepthSymbols = new Set(options.watchSymbols.filter(Boolean));
+    }
+    if (options?.token !== undefined) {
+      this.token = options.token;
+    }
 
-    try {
-      this.ws = new WebSocket(this.url);
+    this.openSocket();
+  }
 
-      this.ws.onopen = () => {
-        this.isConnected = true;
-        this.stopFallback();
-        this.subscribeMarket(marketSymbol);
-      };
+  public setAuthToken(token: string | null) {
+    if (this.token === token) return;
+    this.token = token;
+    this.isAuthenticated = false;
 
-      this.ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          const data = message.data ?? message;
-          if (message.type === 'orderbook_snapshot' || data.bids) {
-            this.handleLiveOrderbook(data);
-          }
-        } catch (e) {
-          // Non-JSON welcome message or raw text
-        }
-      };
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
-      this.ws.onerror = () => {
-        this.startFallback();
-      };
+    if (this.subscribedTopics.has('balance')) {
+      this.sendFrame({ method: 'UNSUBSCRIBE', params: ['balance'], id: Date.now() });
+      this.subscribedTopics.delete('balance');
+    }
 
-      this.ws.onclose = () => {
-        this.isConnected = false;
-        this.startFallback();
-      };
-    } catch (e) {
-      this.startFallback();
+    if (token) {
+      this.sendFrame({ method: 'AUTH', token, id: Date.now() });
     }
   }
 
-  public setMarket(marketSymbol: string, basePrice: number) {
-    this.currentMarket = marketSymbol;
-    this.currentPrice = basePrice;
-    if (this.isConnected && this.ws?.readyState === WebSocket.OPEN) {
-      if (this.subscribedMarket && this.subscribedMarket !== marketSymbol) {
-        this.sendMarketSubscription('UNSUBSCRIBE', this.subscribedMarket);
-      }
-      this.subscribeMarket(marketSymbol);
-    }
-    if (!this.isConnected) this.emitSimulatedData();
+  public setMarket(marketSymbol: string | null) {
+    this.activeSymbol = marketSymbol;
+    this.syncSubscriptions();
+  }
+
+  public setWatchedMarkets(symbols: string[]) {
+    this.watchedDepthSymbols = new Set(symbols.filter(Boolean));
+    this.syncSubscriptions();
   }
 
   public onOrderbook(cb: (data: OrderbookSnapshot) => void) {
@@ -73,172 +114,333 @@ export class MarketDataClient {
     this.onTradeCallback = cb;
   }
 
+  public onUserSnapshot(cb: (snapshot: UserSnapshotEvent) => void) {
+    this.onUserSnapshotCallback = cb;
+  }
+
+  public onConnectionChange(cb: (connected: boolean) => void) {
+    this.onConnectionChangeCallback = cb;
+  }
+
+  public onError(cb: (message: string) => void) {
+    this.onErrorCallback = cb;
+  }
+
   public getConnectedStatus(): boolean {
     return this.isConnected;
   }
 
-  private subscribeMarket(marketSymbol: string) {
-    if (this.subscribedMarket === marketSymbol) return;
-    this.sendMarketSubscription('SUBSCRIBE', marketSymbol);
-    this.subscribedMarket = marketSymbol;
+  public disconnect() {
+    this.manuallyClosed = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.subscribedTopics.clear();
+    this.isAuthenticated = false;
+    this.setConnected(false);
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore teardown close errors
+      }
+      this.ws = null;
+    }
   }
 
-  private sendMarketSubscription(method: 'SUBSCRIBE' | 'UNSUBSCRIBE', marketSymbol: string) {
-    this.ws?.send(JSON.stringify({
-      method,
-      params: [`depth.${marketSymbol}`, `trade.${marketSymbol}`],
-      id: Date.now(),
-    }));
+  private setConnected(connected: boolean) {
+    if (this.isConnected !== connected) {
+      this.isConnected = connected;
+      this.onConnectionChangeCallback?.(connected);
+    }
+  }
+
+  private openSocket() {
+    if (this.manuallyClosed) return;
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN ||
+        this.ws.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
+
+    try {
+      const ws = new WebSocket(this.url);
+      this.ws = ws;
+
+      ws.onopen = () => {
+        if (this.manuallyClosed || this.ws !== ws) {
+          ws.close();
+          return;
+        }
+        this.reconnectAttempts = 0;
+        this.subscribedTopics.clear();
+        this.isAuthenticated = false;
+        this.setConnected(true);
+
+        if (this.token) {
+          this.sendFrame({ method: 'AUTH', token: this.token, id: Date.now() });
+        }
+        this.syncSubscriptions();
+      };
+
+      ws.onmessage = (event) => {
+        if (this.ws !== ws) return;
+        this.handleMessage(event.data);
+      };
+
+      ws.onerror = () => {
+        // onclose handles reconnect
+      };
+
+      ws.onclose = () => {
+        if (this.ws === ws) {
+          this.ws = null;
+        }
+        this.subscribedTopics.clear();
+        this.isAuthenticated = false;
+        this.setConnected(false);
+        this.scheduleReconnect();
+      };
+    } catch {
+      this.setConnected(false);
+      this.scheduleReconnect();
+    }
+  }
+
+  private scheduleReconnect() {
+    if (this.manuallyClosed || this.reconnectTimer) return;
+    const delayMs = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 10_000);
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.openSocket();
+    }, delayMs);
+  }
+
+  private sendFrame(payload: unknown) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+    }
+  }
+
+  private getDesiredTopics(): Set<string> {
+    const desired = new Set<string>();
+    if (this.activeSymbol) {
+      desired.add(`depth.${this.activeSymbol}`);
+      desired.add(`trade.${this.activeSymbol}`);
+    }
+    for (const symbol of this.watchedDepthSymbols) {
+      desired.add(`depth.${symbol}`);
+    }
+    if (this.isAuthenticated) {
+      desired.add('balance');
+    }
+    return desired;
+  }
+
+  private syncSubscriptions() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+
+    const desired = this.getDesiredTopics();
+    const toUnsubscribe: string[] = [];
+    const toSubscribe: string[] = [];
+
+    for (const topic of this.subscribedTopics) {
+      if (!desired.has(topic)) {
+        toUnsubscribe.push(topic);
+      }
+    }
+    for (const topic of desired) {
+      if (!this.subscribedTopics.has(topic)) {
+        toSubscribe.push(topic);
+      }
+    }
+
+    if (toUnsubscribe.length > 0) {
+      this.sendFrame({
+        method: 'UNSUBSCRIBE',
+        params: toUnsubscribe,
+        id: Date.now(),
+      });
+      for (const topic of toUnsubscribe) {
+        this.subscribedTopics.delete(topic);
+      }
+    }
+
+    if (toSubscribe.length > 0) {
+      this.sendFrame({
+        method: 'SUBSCRIBE',
+        params: toSubscribe,
+        id: Date.now() + 1,
+      });
+      for (const topic of toSubscribe) {
+        this.subscribedTopics.add(topic);
+      }
+    }
+  }
+
+  private handleMessage(rawData: unknown) {
+    let message: any;
+    try {
+      message = JSON.parse(String(rawData));
+    } catch {
+      return;
+    }
+
+    if (!message || typeof message !== 'object') return;
+
+    switch (message.type) {
+      case 'connected':
+      case 'subscription_ack':
+        return;
+
+      case 'authenticated':
+        this.isAuthenticated = true;
+        this.syncSubscriptions();
+        return;
+
+      case 'error':
+        if (typeof message.message === 'string') {
+          this.onErrorCallback?.(message.message);
+        }
+        return;
+
+      case 'orderbook_snapshot':
+        if (message.data) {
+          this.handleLiveOrderbook(message.data);
+        }
+        return;
+
+      case 'trade':
+        if (message.data) {
+          this.handleLiveTrade(message.data);
+        }
+        return;
+
+      case 'user_snapshot':
+        if (message.data) {
+          this.handleUserSnapshot(message.data);
+        }
+        return;
+
+      default: {
+        const data = message.data ?? message;
+        if (data && data.bids && data.asks) {
+          this.handleLiveOrderbook(data);
+        }
+      }
+    }
   }
 
   private handleLiveOrderbook(data: any) {
-    // Transform backend orderbook bids/asks maps
     const rawBids = data.bids || {};
     const rawAsks = data.asks || {};
 
-    const bidsArr = Object.entries(rawBids).map(([priceStr, bidObj]: [string, any]) => ({
-      price: parseFloat(priceStr),
-      size: parseFloat(bidObj.availableQty || bidObj.qty || '1'),
-      total: 0,
-      depthPercent: 0,
-    })).sort((a, b) => b.price - a.price).slice(0, 15);
+    const bidsArr = Object.entries(rawBids)
+      .map(([priceStr, bidObj]: [string, any]) => ({
+        price: parseFloat(priceStr),
+        size: parseFloat(bidObj?.availableQty || bidObj?.qty || '0'),
+        total: 0,
+        depthPercent: 0,
+      }))
+      .filter((level) => Number.isFinite(level.price) && level.price > 0 && level.size > 0)
+      .sort((a, b) => b.price - a.price)
+      .slice(0, 15);
 
-    const asksArr = Object.entries(rawAsks).map(([priceStr, askObj]: [string, any]) => ({
-      price: parseFloat(priceStr),
-      size: parseFloat(askObj.availableQty || askObj.qty || '1'),
-      total: 0,
-      depthPercent: 0,
-    })).sort((a, b) => a.price - b.price).slice(0, 15);
+    const asksArr = Object.entries(rawAsks)
+      .map(([priceStr, askObj]: [string, any]) => ({
+        price: parseFloat(priceStr),
+        size: parseFloat(askObj?.availableQty || askObj?.qty || '0'),
+        total: 0,
+        depthPercent: 0,
+      }))
+      .filter((level) => Number.isFinite(level.price) && level.price > 0 && level.size > 0)
+      .sort((a, b) => a.price - b.price)
+      .slice(0, 15);
 
     let cumBids = 0;
-    bidsArr.forEach((b) => {
+    for (const b of bidsArr) {
       cumBids += b.size;
       b.total = cumBids;
-    });
+    }
 
     let cumAsks = 0;
-    asksArr.forEach((a) => {
+    for (const a of asksArr) {
       cumAsks += a.size;
       a.total = cumAsks;
-    });
+    }
 
     const maxCum = Math.max(cumBids, cumAsks, 1);
-    bidsArr.forEach((b) => (b.depthPercent = (b.total / maxCum) * 100));
-    asksArr.forEach((a) => (a.depthPercent = (a.total / maxCum) * 100));
+    for (const b of bidsArr) {
+      b.depthPercent = (b.total / maxCum) * 100;
+    }
+    for (const a of asksArr) {
+      a.depthPercent = (a.total / maxCum) * 100;
+    }
 
     const topBid = bidsArr[0]?.price;
     const topAsk = asksArr[0]?.price;
-    const spread = topBid !== undefined && topAsk !== undefined
-      ? Math.max(0, topAsk - topBid)
-      : 0;
+    const spread =
+      topBid !== undefined && topAsk !== undefined ? Math.max(0, topAsk - topBid) : 0;
 
-    if (this.onOrderbookCallback) {
-      const parseOptionalNumber = (value: unknown): number | null => {
-        if (value == null || value === '') return null;
-        const parsed = Number(value);
-        return Number.isFinite(parsed) ? parsed : null;
-      };
+    const rawLastTraded = parseOptionalNumber(data.lastTradedPrice);
+    const lastTradedPrice =
+      rawLastTraded !== null && rawLastTraded > 0 ? rawLastTraded : null;
 
-      this.onOrderbookCallback({
-        marketId: data.marketId || this.currentMarket,
-        bids: bidsArr,
-        asks: asksArr,
-        spread: spread,
-        spreadPercent: topAsk ? (spread / topAsk) * 100 : 0,
-        markPrice: parseOptionalNumber(data.markPrice),
-        indexPrice: parseOptionalNumber(data.indexPrice),
-        fundingRate: parseOptionalNumber(data.fundingRate),
-        nextFundingTime: parseOptionalNumber(data.nextFundingTime),
-        maxLeverage: parseOptionalNumber(data.maxLeverage),
-        lastTradedPrice: Number(data.lastTradedPrice) || 0,
-      });
-    }
+    this.onOrderbookCallback?.({
+      marketId: data.marketId || this.activeSymbol || '',
+      symbol: data.symbol,
+      bids: bidsArr,
+      asks: asksArr,
+      spread,
+      spreadPercent: topAsk && topAsk > 0 ? (spread / topAsk) * 100 : 0,
+      markPrice: parseOptionalNumber(data.markPrice),
+      indexPrice: parseOptionalNumber(data.indexPrice),
+      isOracleHealthy:
+        typeof data.isOracleHealthy === 'boolean' ? data.isOracleHealthy : undefined,
+      fundingRate: parseOptionalNumber(data.fundingRate),
+      fundingPeriodHours: parseOptionalNumber(data.fundingPeriodHours),
+      nextFundingTime: parseOptionalNumber(data.nextFundingTime),
+      maxLeverage: parseOptionalNumber(data.maxLeverage),
+      lastTradedPrice,
+    });
   }
 
-  private startFallback() {
-    if (this.fallbackInterval) return;
-    this.emitSimulatedData();
-    this.fallbackInterval = setInterval(() => {
-      this.emitSimulatedData();
-    }, 1200);
+  private handleLiveTrade(data: any) {
+    const price = Number(data.price);
+    const size = Number(data.size);
+    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(size) || size <= 0) {
+      return;
+    }
+    if (
+      this.activeSymbol &&
+      typeof data.symbol === 'string' &&
+      data.symbol !== this.activeSymbol
+    ) {
+      return;
+    }
+
+    this.onTradeCallback?.({
+      id: typeof data.id === 'string' ? data.id : `trade-${Date.now()}-${Math.random()}`,
+      marketId: typeof data.marketId === 'string' ? data.marketId : undefined,
+      symbol: typeof data.symbol === 'string' ? data.symbol : undefined,
+      price,
+      size,
+      side: data.side === 'sell' ? 'sell' : 'buy',
+      time: formatTradeTime(data.time),
+    });
   }
 
-  private stopFallback() {
-    if (this.fallbackInterval) {
-      clearInterval(this.fallbackInterval);
-      this.fallbackInterval = null;
-    }
-  }
-
-  private emitSimulatedData() {
-    // Generate realistic fluctuating depth around current price
-    const jitter = (Math.random() - 0.495) * (this.currentPrice * 0.001);
-    this.currentPrice = +(this.currentPrice + jitter).toFixed(2);
-
-    const step = this.currentPrice > 1000 ? 1 : this.currentPrice > 50 ? 0.05 : 0.001;
-    const bids = [];
-    const asks = [];
-
-    let cumBid = 0;
-    for (let i = 0; i < 14; i++) {
-      const p = +(this.currentPrice - (i + 1) * step).toFixed(2);
-      const size = +(Math.random() * 8 + 0.5).toFixed(2);
-      cumBid += size;
-      bids.push({ price: p, size, total: +cumBid.toFixed(2), depthPercent: 0 });
-    }
-
-    let cumAsk = 0;
-    for (let i = 0; i < 14; i++) {
-      const p = +(this.currentPrice + (i + 1) * step).toFixed(2);
-      const size = +(Math.random() * 8 + 0.5).toFixed(2);
-      cumAsk += size;
-      asks.push({ price: p, size, total: +cumAsk.toFixed(2), depthPercent: 0 });
-    }
-
-    const maxTotal = Math.max(cumBid, cumAsk);
-    bids.forEach((b) => (b.depthPercent = (b.total / maxTotal) * 100));
-    asks.forEach((a) => (a.depthPercent = (a.total / maxTotal) * 100));
-
-    const spread = +(asks[0].price - bids[0].price).toFixed(2);
-    const spreadPercent = +((spread / asks[0].price) * 100).toFixed(3);
-
-    if (this.onOrderbookCallback) {
-      this.onOrderbookCallback({
-        marketId: this.currentMarket,
-        bids,
-        asks,
-        spread,
-        spreadPercent,
-        markPrice: this.currentPrice,
-        lastTradedPrice: this.currentPrice,
-      });
-    }
-
-    if (this.onTradeCallback && Math.random() > 0.4) {
-      const isBuy = Math.random() > 0.5;
-      const tradePrice = isBuy ? asks[0].price : bids[0].price;
-      const tradeSize = +(Math.random() * 5 + 0.1).toFixed(2);
-      const now = new Date();
-      const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now
-        .getMinutes()
-        .toString()
-        .padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
-
-      this.onTradeCallback({
-        id: 't-' + Math.random().toString(36).substring(2, 9),
-        price: tradePrice,
-        size: tradeSize,
-        side: isBuy ? 'buy' : 'sell',
-        time: timeStr,
-      });
-    }
-  }
-
-  public disconnect() {
-    this.stopFallback();
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
+  private handleUserSnapshot(data: any) {
+    if (!data || typeof data.userId !== 'string') return;
+    this.onUserSnapshotCallback?.({
+      userId: data.userId,
+      availableBalance: String(data.availableBalance ?? '0'),
+      lockedBalance: String(data.lockedBalance ?? '0'),
+      positions: Array.isArray(data.positions) ? data.positions : [],
+    });
   }
 }

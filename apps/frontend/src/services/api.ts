@@ -1,3 +1,13 @@
+import type {
+  EnginePosition,
+  ExchangeId,
+  InsuranceFundSnapshot,
+  LiquidationRecord,
+  MarketCatalogItem,
+  MarketFeedConfig,
+  OrderTimeInForce,
+} from '../types/exchange';
+
 export const API_BASE = '';
 
 export interface DecodedToken {
@@ -56,6 +66,7 @@ export function isAuthenticated(): boolean {
 // --------------------------------------------------------------------------
 
 export type ApiErrorCode =
+  | 'OPERATION_PENDING'
   | 'NETWORK_ERROR'
   | 'TIMEOUT'
   | 'INVALID_JSON_RESPONSE'
@@ -195,9 +206,11 @@ function getFriendlyStatusMessage(
 
 export interface RequestOptions extends RequestInit {
   timeoutMs?: number;
+  onPending?: () => void;
   retry?: boolean | number;
   retryDelayMs?: number;
   token?: string | null;
+  skipAuthExpiredEvent?: boolean;
 }
 
 export async function request<T = any>(
@@ -206,8 +219,9 @@ export async function request<T = any>(
 ): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
-  const timeoutMs = options.timeoutMs ?? 10000;
+  const timeoutMs = options.timeoutMs ?? 12000;
   const maxRetries =
+    method !== 'GET' || options.retry === false ? 0 :
     typeof options.retry === 'number'
       ? options.retry
       : options.retry
@@ -252,7 +266,6 @@ export async function request<T = any>(
 
       clearTimeout(timeoutTimer);
 
-      // Safe Response Parsing
       const contentType = response.headers.get('content-type') || '';
       let rawText = '';
       try {
@@ -276,7 +289,6 @@ export async function request<T = any>(
         trimmedText.startsWith('<html') ||
         trimmedText.startsWith('<HTML');
 
-      // Attempt safe JSON parse if not HTML
       let parsedJson: any = null;
       let jsonParseError = false;
       if (!isHtml && trimmedText) {
@@ -287,10 +299,8 @@ export async function request<T = any>(
         }
       }
 
-      // Handle HTML responses (e.g. Vite SPA index.html fallback or Nginx 502 HTML)
       if (isHtml) {
         if (response.ok) {
-          // Status 200, but HTML body -> Client-side SPA fallback route
           throw new ApiError({
             message: `Route '${method} ${endpoint}' returned an HTML page (index.html fallback) instead of JSON. The backend route may not exist or is not proxied.`,
             status: 404,
@@ -302,7 +312,6 @@ export async function request<T = any>(
             rawText: trimmedText.slice(0, 300),
           });
         } else {
-          // Status 4xx or 5xx with HTML error page
           const friendlyMessage = getFriendlyStatusMessage(response.status, method, endpoint);
           throw new ApiError({
             message: `${friendlyMessage} (Received HTML error page)`,
@@ -317,8 +326,8 @@ export async function request<T = any>(
         }
       }
 
-      // Handle 401 Unauthorized globally
-      if (response.status === 401) {
+      // Handle 401 Unauthorized globally (skip for /admin routes which use ADMIN_SECRET rather than user JWT)
+      if (response.status === 401 && !options.skipAuthExpiredEvent && !endpoint.startsWith('/admin')) {
         try {
           localStorage.removeItem('perps_token');
           localStorage.removeItem('perps_username');
@@ -333,7 +342,40 @@ export async function request<T = any>(
         }
       }
 
-      // Handle HTTP Error Statuses (!response.ok)
+      if (response.status === 202 && parsedJson?.status === 'pending') {
+        options.onPending?.();
+        try {
+          sessionStorage.setItem(`perps_pending_${parsedJson.operationId}`, JSON.stringify({
+            operationId: parsedJson.operationId, endpoint, method,
+          }));
+        } catch {}
+        // Read the original operation's outcome. Never retry its mutation.
+        for (let check = 0; check < 60; check++) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          let operation;
+          try {
+            operation = await apiGetOperation(options.token ?? '', parsedJson.operationId);
+          } catch {
+            break;
+          }
+          if (operation.status !== 'completed') continue;
+          try { sessionStorage.removeItem(`perps_pending_${parsedJson.operationId}`); } catch {}
+          if (operation.reply?.status === 'rejected') {
+            throw new ApiError({
+              message: operation.reply.message ?? 'Operation expired',
+              status: 422, statusText: 'Rejected', code: 'VALIDATION_ERROR',
+              url: endpoint, method, details: operation,
+            });
+          }
+          if (operation.response) return operation.response as T;
+          break;
+        }
+        throw new ApiError({
+          message: 'Operation is pending', status: 202, statusText: 'Accepted',
+          code: 'OPERATION_PENDING', url: endpoint, method, details: parsedJson,
+        });
+      }
+
       if (!response.ok) {
         const serverMessage =
           parsedJson?.message ||
@@ -359,7 +401,6 @@ export async function request<T = any>(
             ? 'SERVER_ERROR'
             : 'VALIDATION_ERROR';
 
-        // Check if transient error eligible for retry
         const isTransient = [429, 502, 503, 504].includes(response.status);
         if (isTransient && attempt < maxRetries) {
           attempt++;
@@ -381,7 +422,6 @@ export async function request<T = any>(
         });
       }
 
-      // Safe JSON parse failure for 2xx response
       if (jsonParseError) {
         throw new ApiError({
           message: `Malformed API response: Route '${method} ${endpoint}' returned invalid JSON.`,
@@ -405,16 +445,15 @@ export async function request<T = any>(
       const isAbort = err?.name === 'AbortError' || controller.signal.aborted;
       if (isAbort) {
         throw new ApiError({
-          message: `Request to '${method} ${endpoint}' timed out after ${timeoutMs}ms. The server took too long to respond.`,
+          message: method === 'GET' ? `Request timed out after ${timeoutMs}ms.` : 'Operation is pending',
           status: 408,
           statusText: 'Request Timeout',
-          code: 'TIMEOUT',
+          code: method === 'GET' ? 'TIMEOUT' : 'OPERATION_PENDING',
           url: endpoint,
           method,
         });
       }
 
-      // Network failures (e.g. Failed to fetch, offline)
       if (attempt < maxRetries) {
         attempt++;
         const jitter = Math.random() * 100;
@@ -424,10 +463,10 @@ export async function request<T = any>(
       }
 
       throw new ApiError({
-        message: `Unable to connect to the backend server for '${method} ${endpoint}'. Please verify that the backend is running.`,
+        message: method === 'GET' ? `Unable to connect to the backend server for '${method} ${endpoint}'. Please verify that the backend is running.` : 'Operation is pending',
         status: 0,
         statusText: 'Network Failure',
-        code: 'NETWORK_ERROR',
+        code: method === 'GET' ? 'NETWORK_ERROR' : 'OPERATION_PENDING',
         url: endpoint,
         method,
         details: err,
@@ -437,7 +476,94 @@ export async function request<T = any>(
 }
 
 // --------------------------------------------------------------------------
-// 5. High-level API Service Methods
+// 5. Spot Exchange Feed Registry Helpers (mirrors packages/commons/exchangeRegistry.ts)
+// --------------------------------------------------------------------------
+
+export const EXCHANGE_FEED_SPECS: Record<
+  ExchangeId,
+  {
+    name: string;
+    defaultWssURL: (pair: string) => string;
+    defaultHttpsURL: (pair: string) => string;
+    wsHosts: string[];
+    httpHosts: string[];
+    httpPathPrefixes: string[];
+    symbolHint: string;
+  }
+> = {
+  binance: {
+    name: 'Binance Spot',
+    defaultWssURL: () => 'wss://stream.binance.com:9443/ws',
+    defaultHttpsURL: (pair) => `https://api.binance.com/api/v3/trades?symbol=${pair}`,
+    wsHosts: ['stream.binance.com', 'stream.binance.us', 'data-stream.binance.vision'],
+    httpHosts: ['api.binance.com', 'api.binance.us', 'data-api.binance.vision'],
+    httpPathPrefixes: ['/api/v3/trades', '/api/v3/ticker/price'],
+    symbolHint: 'uppercase pair without separator (e.g. SOLUSDC or BTCUSDT)',
+  },
+  backpack: {
+    name: 'Backpack Spot',
+    defaultWssURL: () => 'wss://ws.backpack.exchange/',
+    defaultHttpsURL: (pair) => `https://api.backpack.exchange/api/v1/trades?symbol=${pair}`,
+    wsHosts: ['ws.backpack.exchange'],
+    httpHosts: ['api.backpack.exchange'],
+    httpPathPrefixes: ['/api/v1/trades', '/api/v1/ticker'],
+    symbolHint: 'spot pair with underscore (e.g. SOL_USDC or BTC_USDC)',
+  },
+};
+
+export function validateFeedsClient(feeds: MarketFeedConfig[]): string | null {
+  if (!Array.isArray(feeds) || feeds.length === 0) {
+    return 'At least one spot exchange feed is required.';
+  }
+  const seen = new Set<ExchangeId>();
+  let totalWeight = 0;
+
+  for (let i = 0; i < feeds.length; i++) {
+    const f = feeds[i];
+    if (seen.has(f.exchange)) {
+      return `Duplicate exchange "${f.exchange}" is not allowed in the same market.`;
+    }
+    seen.add(f.exchange);
+
+    if (!Number.isFinite(f.weight) || f.weight <= 0 || f.weight > 100) {
+      return `Feed #${i + 1} (${f.exchange}) weight must be between 0 and 100.`;
+    }
+    totalWeight += Math.round(f.weight * 10000);
+
+    const spec = EXCHANGE_FEED_SPECS[f.exchange];
+    try {
+      const httpUrl = new URL(f.httpsURL.trim());
+      if (!spec.httpHosts.includes(httpUrl.hostname.toLowerCase())) {
+        return `Feed #${i + 1} (${f.exchange}) httpsURL host must be one of: ${spec.httpHosts.join(', ')}`;
+      }
+      if (!spec.httpPathPrefixes.some((p) => httpUrl.pathname.startsWith(p))) {
+        return `Feed #${i + 1} (${f.exchange}) httpsURL path must start with ${spec.httpPathPrefixes.join(' or ')}`;
+      }
+      if (!httpUrl.searchParams.get('symbol')?.trim()) {
+        return `Feed #${i + 1} (${f.exchange}) httpsURL must include ?symbol=...`;
+      }
+    } catch {
+      return `Feed #${i + 1} (${f.exchange}) httpsURL is not a valid URL.`;
+    }
+
+    try {
+      const wsUrl = new URL(f.wssURL.trim());
+      if (!spec.wsHosts.includes(wsUrl.hostname.toLowerCase())) {
+        return `Feed #${i + 1} (${f.exchange}) wssURL host must be one of: ${spec.wsHosts.join(', ')}`;
+      }
+    } catch {
+      return `Feed #${i + 1} (${f.exchange}) wssURL is not a valid URL.`;
+    }
+  }
+
+  if (totalWeight !== 100 * 10000) {
+    return 'Sum of all feed weights must strictly equal 100.';
+  }
+  return null;
+}
+
+// --------------------------------------------------------------------------
+// 6. High-level API Service Methods
 // --------------------------------------------------------------------------
 
 // 1. POST /auth/signup
@@ -456,16 +582,33 @@ export async function apiSignIn(username: string, password: string) {
   });
 }
 
-// 3. POST /onramp
-export async function apiOnramp(token: string, amount: string) {
+// 3. GET /dashboard
+export async function apiGetDashboard(token: string) {
+  return request<{
+    status: string;
+    message?: string;
+    balance?: string;
+    availableMargin?: string;
+    unrealizedPnl?: string;
+    markets?: MarketCatalogItem[];
+  }>('/dashboard', {
+    method: 'GET',
+    token,
+    retry: 1,
+  });
+}
+
+// 4. POST /onramp
+export async function apiOnramp(token: string, amount: string, onPending?: () => void) {
   return request<{ status: string; message: string }>('/onramp', {
+    onPending,
     method: 'POST',
     token,
     body: JSON.stringify({ amount: String(amount) }),
   });
 }
 
-// 4. POST /orders
+// 5. POST /orders
 export async function apiCreateOrder(
   token: string,
   params: {
@@ -474,8 +617,10 @@ export async function apiCreateOrder(
     side: 'buy' | 'sell';
     qty: string | number;
     leverage: string | number;
+    time_in_force?: OrderTimeInForce;
     price?: string | number;
-  }
+  },
+  onPending?: () => void,
 ) {
   const body: Record<string, string> = {
     marketId: params.marketId,
@@ -484,6 +629,9 @@ export async function apiCreateOrder(
     qty: String(params.qty),
     leverage: String(params.leverage),
   };
+  if (params.time_in_force) {
+    body.time_in_force = params.time_in_force;
+  }
   if (params.orderType === 'limit' && params.price !== undefined) {
     body.price = String(params.price);
   }
@@ -493,76 +641,123 @@ export async function apiCreateOrder(
     message: string;
     orderId?: string;
     initialMargin?: string;
+    remainingQty?: string;
   }>('/orders', {
+    onPending,
     method: 'POST',
     token,
     body: JSON.stringify(body),
   });
 }
 
-// 5. DELETE /orders
-export async function apiCancelOrder(token: string, marketId: string, orderId: string) {
+// 6. DELETE /orders
+export async function apiCancelOrder(token: string, marketId: string, orderId: string, onPending?: () => void) {
   return request<{ status: string; message: string }>('/orders', {
+    onPending,
     method: 'DELETE',
     token,
     body: JSON.stringify({ marketId, orderId }),
   });
 }
 
-// 6. POST /admin/market
+// 7. GET /positions/open & GET /positions/open/:marketId
+export async function apiGetOpenPositions(token: string, marketId?: string) {
+  const endpoint = marketId
+    ? `/positions/open/${encodeURIComponent(marketId)}`
+    : '/positions/open';
+  return request<{
+    status: string;
+    positions: EnginePosition[];
+  }>(endpoint, {
+    method: 'GET',
+    token,
+    retry: 1,
+  });
+}
+
+// 8. GET /risk/insurance-fund
+export async function apiGetInsuranceFund() {
+  return request<{
+    status: string;
+    insuranceFund: InsuranceFundSnapshot;
+  }>('/risk/insurance-fund', {
+    method: 'GET',
+    retry: 1,
+  });
+}
+
+// 9. GET /risk/liquidations
+export async function apiGetLiquidations(
+  token: string,
+  params?: { marketId?: string; limit?: number }
+) {
+  const qs = new URLSearchParams();
+  if (params?.marketId) qs.set('marketId', params.marketId);
+  if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return request<{
+    status: string;
+    liquidations: LiquidationRecord[];
+  }>(`/risk/liquidations${query ? `?${query}` : ''}`, {
+    method: 'GET',
+    token,
+    retry: 1,
+  });
+}
+
+// 10. POST /admin/market
 export async function apiAdminCreateMarket(
   adminSecret: string,
   params: {
     slug: string;
     symbol: string;
     imageUrl: string;
-    wssURL: string;
-    httpsURL: string;
-  }
+    feeds: MarketFeedConfig[];
+  },
+  onPending?: () => void,
 ) {
   return request<{ status: string; message: string; marketId?: string }>('/admin/market', {
+    onPending,
     method: 'POST',
     token: adminSecret,
+    skipAuthExpiredEvent: true,
     body: JSON.stringify(params),
   });
 }
 
-// 7. POST /admin/market/:marketId/retry
-export async function apiAdminRetryMarket(adminSecret: string, marketId: string) {
-  return request<{ status: string; message: string }>(
+// 11. POST /admin/market/:marketId/retry
+export async function apiAdminRetryMarket(adminSecret: string, marketId: string, onPending?: () => void) {
+  return request<{ status: string; message: string; marketId?: string }>(
     `/admin/market/${encodeURIComponent(marketId)}/retry`,
     {
+      onPending,
       method: 'POST',
       token: adminSecret,
+      skipAuthExpiredEvent: true,
       body: JSON.stringify({}),
     }
   );
 }
 
-// 8. POST /admin/markets/launch
-export async function apiAdminLaunchMarket(adminSecret: string, marketId: string) {
+// 12. POST /admin/markets/launch
+export async function apiAdminLaunchMarket(adminSecret: string, marketId: string, onPending?: () => void) {
   return request<{ status: string; message: string }>('/admin/markets/launch', {
+    onPending,
     method: 'POST',
     token: adminSecret,
+    skipAuthExpiredEvent: true,
     body: JSON.stringify({ marketId }),
   });
 }
 
-// 9. GET /dashboard (Optional backend route with graceful fallback)
-export async function apiGetDashboard(token: string) {
+// Polling this endpoint observes the original operation; it never resubmits it.
+export function apiGetOperation(token: string, operationId: string) {
   return request<{
-    status: string;
+    status: 'pending' | 'completed';
     message?: string;
-    balance?: string;
-    availableMargin?: string;
-    unrealizedPnl?: string;
-    markets?: import('../types/exchange').MarketCatalogItem[];
-  }>(
-    '/dashboard',
-    {
-      method: 'GET',
-      token,
-      retry: false,
-    }
-  );
+    response?: Record<string, unknown>;
+    reply?: { status: 'accepted' | 'rejected'; message?: string; code?: string; result?: unknown };
+  }>(`/operations/${encodeURIComponent(operationId)}`, {
+    token, retry: false, skipAuthExpiredEvent: true,
+  });
 }

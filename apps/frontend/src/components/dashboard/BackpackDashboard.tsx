@@ -1,97 +1,40 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { BackpackSidebar } from './BackpackSidebar';
 import { BackpackHeader } from './BackpackHeader';
-import { BackpackRightSidebar } from './BackpackRightSidebar';
-import { HeroMarketCard } from './HeroMarketCard';
-import { WeekendTradingSection } from './WeekendTradingSection';
-import { MoversSection } from './MoversSection';
 import { MarketsTable } from './MarketsTable';
 import { AccountOverviewBanner } from './AccountOverviewBanner';
 import { AuthModal } from '../AuthModal';
 import { OnrampModal } from '../OnrampModal';
 import { AdminModal } from '../AdminModal';
-import { MarketInfo, mergeMarketCatalog } from '../../types/exchange';
+import {
+  computeHyperliquidRisk,
+  formatFundingCountdown,
+  formatPrice,
+  formatSize,
+  formatUsd,
+  mapEnginePositionToPosition,
+  mergeMarketCatalog,
+  type InsuranceFundSnapshot,
+  type LiquidationRecord,
+  type MarketInfo,
+  type Position,
+} from '../../types/exchange';
 import { motion } from 'framer-motion';
-import { isAuthenticated, apiGetDashboard, safeApiCall } from '../../services/api';
-
-const DEFAULT_MARKETS: MarketInfo[] = [
-  {
-    id: 'SOL-PERP',
-    symbol: 'SOL-PERP',
-    baseAsset: 'SOL',
-    quoteAsset: 'USDC',
-    markPrice: 182.45,
-    indexPrice: 182.42,
-    change24h: 4.82,
-    high24h: 185.1,
-    low24h: 173.8,
-    volume24h: 412500000,
-    fundingRate: 0.00012,
-    fundingCountdown: '34:12',
-    openInterest: 84200000,
-    maxLeverage: 50,
-    stepSize: 0.01,
-    tickSize: 0.01,
-  },
-  {
-    id: 'BTC-PERP',
-    symbol: 'BTC-PERP',
-    baseAsset: 'BTC',
-    quoteAsset: 'USDC',
-    markPrice: 92450.0,
-    indexPrice: 92430.5,
-    change24h: 2.15,
-    high24h: 93800.0,
-    low24h: 90200.0,
-    volume24h: 1850000000,
-    fundingRate: 0.00008,
-    fundingCountdown: '34:12',
-    openInterest: 320000000,
-    maxLeverage: 50,
-    stepSize: 0.001,
-    tickSize: 0.1,
-  },
-  {
-    id: 'ETH-PERP',
-    symbol: 'ETH-PERP',
-    baseAsset: 'ETH',
-    quoteAsset: 'USDC',
-    markPrice: 3320.5,
-    indexPrice: 3319.8,
-    change24h: -1.24,
-    high24h: 3410.0,
-    low24h: 3280.0,
-    volume24h: 740000000,
-    fundingRate: 0.00005,
-    fundingCountdown: '34:12',
-    openInterest: 145000000,
-    maxLeverage: 50,
-    stepSize: 0.01,
-    tickSize: 0.05,
-  },
-  {
-    id: 'SUI-PERP',
-    symbol: 'SUI-PERP',
-    baseAsset: 'SUI',
-    quoteAsset: 'USDC',
-    markPrice: 3.15,
-    indexPrice: 3.14,
-    change24h: 8.42,
-    high24h: 3.28,
-    low24h: 2.88,
-    volume24h: 185000000,
-    fundingRate: 0.00015,
-    fundingCountdown: '34:12',
-    openInterest: 42000000,
-    maxLeverage: 20,
-    stepSize: 0.1,
-    tickSize: 0.001,
-  },
-];
+import {
+  apiCreateOrder,
+  apiGetDashboard,
+  apiGetInsuranceFund,
+  apiGetLiquidations,
+  apiGetOpenPositions,
+  isAuthenticated,
+  safeApiCall,
+} from '../../services/api';
+import { MarketDataClient } from '../../services/websocket';
+import { AlertTriangle, Layers, RefreshCw, ShieldCheck } from 'lucide-react';
 
 interface BackpackDashboardProps {
-  initialTab?: 'dashboard' | 'markets';
+  initialTab?: 'dashboard' | 'markets' | 'risk';
   onNavigate?: (path: string) => void;
 }
 
@@ -102,86 +45,232 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [currentTab, setCurrentTab] = useState<'dashboard' | 'markets' | 'lend' | 'bp'>(() => {
+  const [currentTab, setCurrentTab] = useState<'dashboard' | 'markets' | 'risk'>(() => {
     if (location.pathname === '/markets') return 'markets';
     return initialTab;
   });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
-  // Modals state
   const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [depositOpen, setDepositOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
 
-  // User state
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('perps_token'));
-  const [username, setUsername] = useState<string | null>(() => localStorage.getItem('perps_username'));
+  const [username, setUsername] = useState<string | null>(() =>
+    localStorage.getItem('perps_username')
+  );
   const [balance, setBalance] = useState<number>(0);
   const [availableMargin, setAvailableMargin] = useState<number>(0);
-  const [unrealizedPnl, setUnrealizedPnl] = useState<number>(0);
-  const [markets, setMarkets] = useState<MarketInfo[]>(DEFAULT_MARKETS);
+  const [lockedMargin, setLockedMargin] = useState<number>(0);
+  const [markets, setMarkets] = useState<MarketInfo[]>([]);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [insuranceFund, setInsuranceFund] = useState<InsuranceFundSnapshot | null>(null);
+  const [liquidations, setLiquidations] = useState<LiquidationRecord[]>([]);
+  const [isWsConnected, setIsWsConnected] = useState(false);
+  const [closingPosId, setClosingPosId] = useState<string | null>(null);
+  const [riskError, setRiskError] = useState<string | null>(null);
 
-  // Sync tab with route location
+  const clientRef = useRef<MarketDataClient | null>(null);
+  const marketsRef = useRef<MarketInfo[]>([]);
+
+  useEffect(() => {
+    marketsRef.current = markets;
+  }, [markets]);
+
   useEffect(() => {
     if (location.pathname === '/markets') {
       setCurrentTab('markets');
     } else if (location.pathname === '/dashboard') {
-      setCurrentTab('dashboard');
+      setCurrentTab(initialTab);
     } else if (initialTab) {
       setCurrentTab(initialTab);
     }
   }, [location.pathname, initialTab]);
 
-  // Load backend dashboard metrics if available
-  const fetchDashboardData = async () => {
+  const unrealizedPnl = useMemo(
+    () => positions.reduce((sum, p) => sum + p.pnl, 0),
+    [positions]
+  );
+
+  const fetchDashboardData = useCallback(async () => {
     const savedToken = localStorage.getItem('perps_token');
+
+    const [, ifErr] = await safeApiCall(
+      apiGetInsuranceFund().then((res) => setInsuranceFund(res.insuranceFund))
+    );
+    if (ifErr) {
+      // keep existing snapshot
+    }
+
     if (!savedToken) return;
-    const [data, err] = await safeApiCall(apiGetDashboard(savedToken));
-    if (err) {
-      // Backend dashboard route is optional; keep fallback state without throwing unhandled errors
-      return;
+
+    const [dashRes] = await safeApiCall(apiGetDashboard(savedToken));
+    if (dashRes && Array.isArray(dashRes.markets)) {
+      setMarkets((prev) => mergeMarketCatalog(prev, dashRes.markets!));
     }
-    if (data) {
-      if (data.balance !== undefined) setBalance(parseFloat(data.balance) || 0);
-      if (data.availableMargin !== undefined) setAvailableMargin(parseFloat(data.availableMargin) || 0);
-      if (data.unrealizedPnl !== undefined) setUnrealizedPnl(parseFloat(data.unrealizedPnl) || 0);
-      if (data.markets) setMarkets(mergeMarketCatalog(DEFAULT_MARKETS, data.markets));
+
+    const [posRes] = await safeApiCall(apiGetOpenPositions(savedToken));
+    if (posRes) {
+      setPositions(
+        posRes.positions.map((pos) =>
+          mapEnginePositionToPosition(
+            pos,
+            marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
+          )
+        )
+      );
     }
-  };
+
+    const [liqRes] = await safeApiCall(apiGetLiquidations(savedToken, { limit: 50 }));
+    if (liqRes) {
+      setLiquidations(liqRes.liquidations);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated()) {
-      if (onNavigate) {
-        onNavigate('/');
-      } else {
-        navigate('/');
-      }
+      if (onNavigate) onNavigate('/');
+      else navigate('/');
     }
   }, [token, onNavigate, navigate]);
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [token]);
+    void fetchDashboardData();
+  }, [token, fetchDashboardData]);
+
+  // Live WS for all market depths + private balance/positions
+  useEffect(() => {
+    const client = new MarketDataClient();
+    clientRef.current = client;
+
+    client.onConnectionChange((connected) => {
+      setIsWsConnected(connected);
+    });
+
+    client.onOrderbook((data) => {
+      setMarkets((prev) =>
+        prev.map((market) => {
+          if (market.id !== data.marketId && market.symbol !== data.symbol) return market;
+          const nextMark = data.markPrice ?? market.markPrice;
+          const nextHistory =
+            nextMark > 0
+              ? [...(market.priceHistory ?? []).slice(-23), nextMark]
+              : market.priceHistory ?? [];
+          return {
+            ...market,
+            markPrice: nextMark,
+            indexPrice: data.indexPrice ?? market.indexPrice,
+            lastTradedPrice: data.lastTradedPrice ?? market.lastTradedPrice,
+            isOracleHealthy: data.isOracleHealthy ?? market.isOracleHealthy,
+            fundingRate: data.fundingRate ?? market.fundingRate,
+            fundingPeriodHours: data.fundingPeriodHours ?? market.fundingPeriodHours,
+            nextFundingTime: data.nextFundingTime ?? market.nextFundingTime,
+            fundingCountdown:
+              data.nextFundingTime != null
+                ? formatFundingCountdown(data.nextFundingTime)
+                : market.fundingCountdown,
+            maxLeverage: data.maxLeverage ?? market.maxLeverage,
+            priceHistory: nextHistory,
+          };
+        })
+      );
+
+      if (data.markPrice !== null && data.markPrice > 0) {
+        const liveMark = data.markPrice;
+        setPositions((prev) =>
+          prev.map((pos) => {
+            if (pos.marketId !== data.marketId && pos.symbol !== data.symbol) return pos;
+            const pnl =
+              pos.side === 'long'
+                ? (liveMark - pos.entryPrice) * pos.size
+                : (pos.entryPrice - liveMark) * pos.size;
+            const pnlPercent = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
+            const risk = computeHyperliquidRisk({
+              side: pos.side,
+              qty: pos.size,
+              entryPrice: pos.entryPrice,
+              isolatedMargin: pos.margin,
+              markPrice: liveMark,
+              maxLeverage: data.maxLeverage ?? 50,
+            });
+            return {
+              ...pos,
+              markPrice: liveMark,
+              pnl,
+              pnlPercent,
+              liquidationPrice: risk.liquidationPrice,
+              bankruptcyPrice: risk.bankruptcyPrice,
+            };
+          })
+        );
+      }
+    });
+
+    client.onUserSnapshot((snapshot) => {
+      const available = parseFloat(snapshot.availableBalance) || 0;
+      const locked = parseFloat(snapshot.lockedBalance) || 0;
+      setAvailableMargin(available);
+      setLockedMargin(locked);
+      setBalance(available + locked);
+      setPositions(
+        snapshot.positions.map((pos) =>
+          mapEnginePositionToPosition(
+            pos,
+            marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
+          )
+        )
+      );
+    });
+
+    client.connect({
+      watchSymbols: marketsRef.current.map((m) => m.symbol),
+      token: localStorage.getItem('perps_token'),
+    });
+
+    return () => {
+      client.disconnect();
+    };
+  }, []);
+
+  const watchedSymbolsKey = markets.map((m) => m.symbol).join('|');
+  useEffect(() => {
+    clientRef.current?.setWatchedMarkets(
+      watchedSymbolsKey ? watchedSymbolsKey.split('|') : []
+    );
+  }, [watchedSymbolsKey]);
+
+  // Countdown tick
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setMarkets((prev) =>
+        prev.map((m) =>
+          m.nextFundingTime != null
+            ? { ...m, fundingCountdown: formatFundingCountdown(m.nextFundingTime, now) }
+            : m
+        )
+      );
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('perps_token');
     localStorage.removeItem('perps_username');
     localStorage.removeItem('perps_userId');
+    clientRef.current?.setAuthToken(null);
     setToken(null);
     setUsername(null);
-    if (onNavigate) {
-      onNavigate('/');
-    } else {
-      navigate('/');
-    }
+    if (onNavigate) onNavigate('/');
+    else navigate('/');
   };
 
   const handleAuthSuccess = (newToken: string, newUsername: string) => {
     setToken(newToken);
     setUsername(newUsername);
     setAuthOpen(false);
-    fetchDashboardData();
+    clientRef.current?.setAuthToken(newToken);
+    void fetchDashboardData();
   };
 
   const handleDepositSuccess = (newAmount: number) => {
@@ -192,100 +281,245 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 
   const handleSelectMarket = (market: MarketInfo | string) => {
     const routeKey = typeof market === 'string' ? market : market.slug || market.symbol;
-    if (onNavigate) {
-      onNavigate(`/${encodeURIComponent(routeKey)}`);
-    } else {
-      navigate(`/${encodeURIComponent(routeKey)}`);
+    const path = `/${encodeURIComponent(routeKey)}`;
+    if (onNavigate) onNavigate(path);
+    else navigate(path);
+  };
+
+  const handleClosePosition = async (pos: Position) => {
+    if (!token) return;
+    setRiskError(null);
+    setClosingPosId(pos.id);
+    try {
+      const maxLev = markets.find((m) => m.id === pos.marketId)?.maxLeverage || 50;
+      const clampedLev = Math.min(Math.max(1, Math.round(pos.leverage)), maxLev);
+      const res = await apiCreateOrder(token, {
+        marketId: pos.marketId,
+        orderType: 'market',
+        time_in_force: 'ioc',
+        side: pos.side === 'long' ? 'sell' : 'buy',
+        qty: String(pos.size),
+        leverage: String(clampedLev),
+      });
+      if (res.message === 'Order did not complete') {
+        setRiskError('No resting liquidity within ±2.5% mark price bound to close position.');
+      } else {
+        await fetchDashboardData();
+      }
+    } catch (err: any) {
+      setRiskError(err?.message || 'Unable to close position.');
+    } finally {
+      setClosingPosId(null);
     }
+  };
+
+  const go = (path: string) => {
+    if (onNavigate) onNavigate(path);
+    else navigate(path);
   };
 
   return (
     <div className="min-h-screen bg-[#000000] text-white flex select-none overflow-x-hidden font-sans">
-      {/* 1. Left Collapsible Sidebar */}
       <BackpackSidebar
         currentTab={currentTab}
         onSelectTab={(tab) => {
-          if (tab === 'dashboard') {
-            setCurrentTab('dashboard');
-            navigate('/dashboard');
-          } else if (tab === 'markets') {
-            setCurrentTab('markets');
-            navigate('/markets');
-          } else {
-            setCurrentTab(tab as any);
-          }
+          setCurrentTab(tab);
+          if (tab === 'dashboard') navigate('/dashboard');
+          else if (tab === 'markets') navigate('/markets');
         }}
-        onNavigateToTrade={(symbol) => {
-          const target = `/${symbol || 'SOL-PERP'}`;
-          if (onNavigate) onNavigate(target);
-          else navigate(target);
+        onNavigateToTrade={() => {
+          const first = markets[0];
+          go(first?.slug ? `/${encodeURIComponent(first.slug)}` : '/trade');
         }}
+        onNavigateToProfile={() => go('/profile')}
+        onOpenAdmin={() => setAdminOpen(true)}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
       />
 
-      {/* Main Content Layout */}
       <div className="flex-1 flex flex-col min-w-0 bg-[#000000]">
-        {/* 2. Top Header Navigation */}
         <BackpackHeader
           markets={markets}
           onSelectMarket={(m) => handleSelectMarket(m)}
           token={token}
           username={username}
           balance={balance}
-          onOpenSignIn={() => {
-            setAuthMode('signin');
-            setAuthOpen(true);
-          }}
-          onOpenSignUp={() => {
-            setAuthMode('signup');
-            setAuthOpen(true);
-          }}
+          isWsConnected={isWsConnected}
+          onOpenSignIn={() => setAuthOpen(true)}
+          onOpenSignUp={() => setAuthOpen(true)}
           onOpenDeposit={() => setDepositOpen(true)}
           onOpenAdmin={() => setAdminOpen(true)}
+          onOpenProfile={() => go('/profile')}
           onLogout={handleLogout}
-          onNavigateToLanding={() => {
-            if (onNavigate) onNavigate('/');
-            else navigate('/');
-          }}
+          onNavigateToLanding={() => go('/')}
         />
 
-        {/* 3. Main Body Scroll Area */}
         <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
-          <div className="max-w-[1580px] mx-auto flex flex-col xl:flex-row gap-6">
-            {/* Left / Center Column (Hero, Trading, Movers, Screener) */}
+          <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3 }}
-              className="flex-1 flex flex-col gap-6 min-w-0"
+              transition={{ duration: 0.25 }}
+              className="flex flex-col gap-6 min-w-0"
             >
-              {/* Account Overview Widget (when logged in or user has balance) */}
               {token && (
                 <AccountOverviewBanner
                   balance={balance}
                   availableMargin={availableMargin}
+                  lockedMargin={lockedMargin}
                   unrealizedPnl={unrealizedPnl}
+                  openPositionsCount={positions.length}
                   onOpenDeposit={() => setDepositOpen(true)}
                   onOpenAdmin={() => setAdminOpen(true)}
-                  onRefresh={fetchDashboardData}
+                  onOpenProfile={() => go('/profile')}
+                  onRefresh={() => void fetchDashboardData()}
                 />
               )}
 
-              {/* View 1: Main Dashboard (Matches Backpack Home screenshot) */}
               {currentTab === 'dashboard' && (
                 <>
-                  {/* Hero Card with Comparative Multi-line Chart & News Story */}
-                  <HeroMarketCard />
+                  {/* Open Positions + Insurance Fund Summary Grid */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    {/* Open Positions Preview */}
+                    <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#121318] p-5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-2">
+                          <Layers className="w-4 h-4 text-zinc-400" />
+                          <h2 className="text-sm font-bold text-white">Open Positions</h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentTab('risk')}
+                          className="text-xs text-[#8e8e8e] hover:text-white cursor-pointer"
+                        >
+                          Risk &amp; Liquidations →
+                        </button>
+                      </div>
 
-                  {/* Weekend Trading Section */}
-                  <WeekendTradingSection onSelectMarket={handleSelectMarket} />
+                      {positions.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-[#8e8e8e]">
+                          No open positions. Pick a market below to open a position.
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left font-mono text-xs">
+                            <thead>
+                              <tr className="text-[10px] uppercase font-sans text-[#8e8e8e] border-b border-white/10">
+                                <th className="py-2 pr-3">Market</th>
+                                <th className="pr-3">Side</th>
+                                <th className="pr-3">Size</th>
+                                <th className="pr-3">Mark</th>
+                                <th className="pr-3">Liq</th>
+                                <th className="text-right">uPnL</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/5">
+                              {positions.map((pos) => (
+                                <tr
+                                  key={pos.id}
+                                  onClick={() => {
+                                    const m = markets.find((item) => item.id === pos.marketId);
+                                    handleSelectMarket(m || pos.symbol);
+                                  }}
+                                  className="hover:bg-white/[0.03] cursor-pointer"
+                                >
+                                  <td className="py-2.5 pr-3 font-sans font-semibold text-white">
+                                    {pos.symbol}
+                                  </td>
+                                  <td className="pr-3 uppercase">
+                                    <span
+                                      className={
+                                        pos.side === 'long'
+                                          ? 'text-[#00c087]'
+                                          : 'text-[#f6465d]'
+                                      }
+                                    >
+                                      {pos.side} {pos.leverage.toFixed(1).replace(/\.0$/, '')}x
+                                    </span>
+                                  </td>
+                                  <td className="pr-3">{formatSize(pos.size)}</td>
+                                  <td className="pr-3">${formatPrice(pos.markPrice)}</td>
+                                  <td className="pr-3 text-amber-400">
+                                    ${formatPrice(pos.liquidationPrice)}
+                                  </td>
+                                  <td
+                                    className={`text-right ${
+                                      pos.pnl >= 0 ? 'text-[#00c087]' : 'text-[#f6465d]'
+                                    }`}
+                                  >
+                                    {formatUsd(pos.pnl, true)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
 
-                  {/* Movers Section (Gainers / Losers with AreaSparklines) */}
-                  <MoversSection onSelectMarket={handleSelectMarket} />
+                    {/* Insurance Fund Summary */}
+                    <div className="lg:col-span-5 rounded-2xl border border-white/10 bg-[#121318] p-5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                          <h2 className="text-sm font-bold text-white">Insurance Fund</h2>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void fetchDashboardData()}
+                          className="text-zinc-400 hover:text-white p-1 cursor-pointer"
+                          title="Refresh insurance fund"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
 
-                  {/* Quick Markets Table at bottom of Dashboard */}
-                  <div className="pt-2">
+                      {!insuranceFund ? (
+                        <div className="py-6 text-center text-xs text-[#8e8e8e]">
+                          Insurance fund stats unavailable (backend/engine offline).
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-3 font-mono text-xs">
+                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                            <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                              Balance
+                            </div>
+                            <div className="text-base font-bold text-emerald-400 mt-1">
+                              {formatUsd(Number(insuranceFund.balance))}
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                            <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                              High-Water Mark
+                            </div>
+                            <div className="text-base font-bold text-white mt-1">
+                              {formatUsd(Number(insuranceFund.highWaterMark))}
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                            <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                              Fee Inflows
+                            </div>
+                            <div className="text-xs font-semibold text-zinc-200 mt-1">
+                              {formatUsd(Number(insuranceFund.totalTradingFeeInflows))}
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                            <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                              Liq / ADL Counts
+                            </div>
+                            <div className="text-xs font-semibold text-zinc-200 mt-1">
+                              {insuranceFund.liquidationCount} liqs ·{' '}
+                              {insuranceFund.adlTriggerCount} ADLs
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Markets Overview */}
+                  <div className="pt-1">
                     <div className="flex items-center justify-between mb-3">
                       <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
                         Markets Overview
@@ -304,62 +538,271 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                     <MarketsTable
                       markets={markets}
                       onSelectMarket={(m) => handleSelectMarket(m)}
+                      onOpenAdmin={() => setAdminOpen(true)}
                     />
                   </div>
                 </>
               )}
 
-              {/* View 2: Dedicated Full Markets Screener Page (/markets) */}
               {currentTab === 'markets' && (
                 <div className="flex flex-col gap-6">
                   <div>
                     <h1 className="text-2xl font-bold tracking-tight text-white">Markets</h1>
                     <p className="text-xs text-[#8e8e8e] mt-1">
-                      Browse crypto perpetuals, spot markets, and TradFi instruments with deep liquidity.
+                      Live perpetual markets indexed from PostgreSQL with real-time WebSocket mark &amp; index pricing.
                     </p>
                   </div>
-
-                  {/* Movers on Markets page as well */}
-                  <MoversSection onSelectMarket={handleSelectMarket} />
-
-                  {/* Comprehensive Markets Table */}
                   <MarketsTable
                     markets={markets}
                     onSelectMarket={(m) => handleSelectMarket(m)}
+                    onOpenAdmin={() => setAdminOpen(true)}
                   />
                 </div>
               )}
 
-              {/* View 3: Lend / BP placeholders */}
-              {(currentTab === 'lend' || currentTab === 'bp') && (
-                <div className="rounded-2xl border border-white/10 bg-[#121318] p-12 text-center">
-                  <h2 className="text-xl font-bold capitalize text-white">{currentTab} Protocol</h2>
-                  <p className="text-sm text-[#8e8e8e] mt-2 max-w-md mx-auto">
-                    Deposit collateral, earn native yield, and manage your Backpack ecosystem rewards.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentTab('dashboard');
-                      navigate('/dashboard');
-                    }}
-                    className="mt-6 px-4 py-2 rounded-full bg-white text-black font-semibold text-xs cursor-pointer"
-                  >
-                    Back to Dashboard
-                  </button>
+              {currentTab === 'risk' && (
+                <div className="flex flex-col gap-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h1 className="text-2xl font-bold tracking-tight text-white">
+                        Risk, Insurance Fund &amp; Liquidations
+                      </h1>
+                      <p className="text-xs text-[#8e8e8e] mt-1">
+                        Live data from /positions/open, /risk/insurance-fund, and /risk/liquidations.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void fetchDashboardData()}
+                      className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Refresh
+                    </button>
+                  </div>
+
+                  {riskError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300"
+                    >
+                      {riskError}
+                    </div>
+                  )}
+
+                  {/* Insurance Fund Detail */}
+                  <div className="rounded-2xl border border-white/10 bg-[#121318] p-5">
+                    <h2 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      Global Insurance Fund
+                    </h2>
+                    {!insuranceFund ? (
+                      <p className="text-xs text-[#8e8e8e]">Insurance fund data unavailable.</p>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            Balance
+                          </div>
+                          <div className="text-base font-bold text-emerald-400 mt-1">
+                            {formatUsd(Number(insuranceFund.balance))}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            High-Water Mark
+                          </div>
+                          <div className="text-base font-bold text-white mt-1">
+                            {formatUsd(Number(insuranceFund.highWaterMark))}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            ADL Floor
+                          </div>
+                          <div className="text-base font-bold text-amber-400 mt-1">
+                            {(Number(insuranceFund.adlThresholdRatio) * 100).toFixed(0)}% HWM
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            Backstop Vault Positions
+                          </div>
+                          <div className="text-base font-bold text-white mt-1">
+                            {insuranceFund.vaultPositionCount}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            Trading Fee Inflows
+                          </div>
+                          <div className="text-sm font-semibold text-white mt-1">
+                            {formatUsd(Number(insuranceFund.totalTradingFeeInflows))}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            Liquidation Fees
+                          </div>
+                          <div className="text-sm font-semibold text-white mt-1">
+                            {formatUsd(Number(insuranceFund.totalLiquidationFees))}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            Bankruptcy Surpluses
+                          </div>
+                          <div className="text-sm font-semibold text-emerald-300 mt-1">
+                            {formatUsd(Number(insuranceFund.totalBankruptcySurpluses))}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
+                            Bad Debt Paid / ADL Offset
+                          </div>
+                          <div className="text-sm font-semibold text-red-400 mt-1">
+                            {formatUsd(Number(insuranceFund.totalBadDebtPaid))} /{' '}
+                            {formatUsd(Number(insuranceFund.totalAdlOffset))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Open Positions */}
+                  <div className="rounded-2xl border border-white/10 bg-[#121318] p-5">
+                    <h2 className="text-sm font-bold text-white mb-3">
+                      Open Positions ({positions.length})
+                    </h2>
+                    {positions.length === 0 ? (
+                      <p className="text-xs text-[#8e8e8e]">No open positions.</p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left font-mono text-xs">
+                          <thead>
+                            <tr className="text-[10px] uppercase font-sans text-[#8e8e8e] border-b border-white/10">
+                              <th className="py-2 pr-3">Market</th>
+                              <th className="pr-3">Side</th>
+                              <th className="pr-3">Size</th>
+                              <th className="pr-3">Entry</th>
+                              <th className="pr-3">Mark</th>
+                              <th className="pr-3">Est. Liq</th>
+                              <th className="pr-3">Margin</th>
+                              <th className="pr-3">uPnL</th>
+                              <th className="text-right">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {positions.map((pos) => (
+                              <tr key={pos.id}>
+                                <td className="py-2.5 pr-3 font-sans font-semibold text-white">
+                                  {pos.symbol}
+                                </td>
+                                <td className="pr-3 uppercase">
+                                  <span
+                                    className={
+                                      pos.side === 'long' ? 'text-[#00c087]' : 'text-[#f6465d]'
+                                    }
+                                  >
+                                    {pos.side} {pos.leverage.toFixed(1).replace(/\.0$/, '')}x
+                                  </span>
+                                </td>
+                                <td className="pr-3">{formatSize(pos.size)}</td>
+                                <td className="pr-3">${formatPrice(pos.entryPrice)}</td>
+                                <td className="pr-3">${formatPrice(pos.markPrice)}</td>
+                                <td className="pr-3 text-amber-400">
+                                  ${formatPrice(pos.liquidationPrice)}
+                                </td>
+                                <td className="pr-3">{formatUsd(pos.margin)}</td>
+                                <td
+                                  className={`pr-3 ${
+                                    pos.pnl >= 0 ? 'text-[#00c087]' : 'text-[#f6465d]'
+                                  }`}
+                                >
+                                  {formatUsd(pos.pnl, true)}
+                                </td>
+                                <td className="text-right">
+                                  <button
+                                    type="button"
+                                    disabled={closingPosId === pos.id}
+                                    onClick={() => void handleClosePosition(pos)}
+                                    className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] font-sans font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {closingPosId === pos.id ? 'Closing...' : 'Close Market'}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Liquidations History */}
+                  <div className="rounded-2xl border border-white/10 bg-[#121318] p-5">
+                    <h2 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                      Your Liquidation &amp; ADL History ({liquidations.length})
+                    </h2>
+                    {liquidations.length === 0 ? (
+                      <p className="text-xs text-[#8e8e8e]">
+                        No liquidation or ADL events recorded for your account.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left font-mono text-xs">
+                          <thead>
+                            <tr className="text-[10px] uppercase font-sans text-[#8e8e8e] border-b border-white/10">
+                              <th className="py-2 pr-3">Time</th>
+                              <th className="pr-3">Market</th>
+                              <th className="pr-3">Side</th>
+                              <th className="pr-3">Qty</th>
+                              <th className="pr-3">Mark / Liq</th>
+                              <th className="pr-3">Book / Vault / ADL</th>
+                              <th className="pr-3">Fee / Bad Debt</th>
+                              <th>Reason</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {liquidations.map((liq) => (
+                              <tr key={liq.id}>
+                                <td className="py-2.5 pr-3 text-zinc-400">
+                                  {new Date(liq.timestamp).toLocaleString()}
+                                </td>
+                                <td className="pr-3 font-sans font-semibold text-white">
+                                  {liq.symbol}
+                                </td>
+                                <td className="pr-3 uppercase">{liq.side}</td>
+                                <td className="pr-3">{liq.qty}</td>
+                                <td className="pr-3">
+                                  ${formatPrice(Number(liq.markPrice))} / $
+                                  {formatPrice(Number(liq.liquidationPrice))}
+                                </td>
+                                <td className="pr-3">
+                                  {liq.bookFilledQty} / {liq.backstopQty} / {liq.adlQty}
+                                </td>
+                                <td className="pr-3">
+                                  ${Number(liq.liquidationFee).toFixed(2)} /{' '}
+                                  <span className="text-red-400">
+                                    ${Number(liq.badDebt).toFixed(2)}
+                                  </span>
+                                </td>
+                                <td className="text-zinc-400">{liq.reason}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </motion.div>
-
-            {/* Right Column: Macro Calendar + Market News */}
-            <div className="w-full xl:w-80 flex-shrink-0">
-              <BackpackRightSidebar />
-            </div>
           </div>
         </main>
       </div>
 
-      {/* Global Modals */}
       <AuthModal
         isOpen={authOpen}
         onClose={() => setAuthOpen(false)}
@@ -380,6 +823,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
       <AdminModal
         isOpen={adminOpen}
         onClose={() => setAdminOpen(false)}
+        onMarketMutated={() => void fetchDashboardData()}
       />
     </div>
   );

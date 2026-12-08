@@ -1,3 +1,14 @@
+export type ExchangeId = 'binance' | 'backpack';
+
+export type MarketFeedConfig = {
+  exchange: ExchangeId;
+  weight: number;
+  httpsURL: string;
+  wssURL: string;
+};
+
+export type OrderTimeInForce = 'gtc' | 'ioc' | 'fok';
+
 export interface MarketInfo {
   id: string;
   slug?: string;
@@ -7,16 +18,16 @@ export interface MarketInfo {
   quoteAsset: string;
   markPrice: number;
   indexPrice: number;
-  change24h: number;
-  high24h: number;
-  low24h: number;
-  volume24h: number;
-  fundingRate: number; // e.g. 0.0001 = 0.01%
-  fundingCountdown: string; // e.g. "45:18"
-  openInterest: number;
+  lastTradedPrice?: number | null;
+  isOracleHealthy?: boolean;
+  fundingRate: number;
+  fundingPeriodHours?: number;
+  fundingCountdown: string;
+  nextFundingTime?: number | null;
   maxLeverage: number;
   stepSize: number;
   tickSize: number;
+  priceHistory?: number[];
 }
 
 export interface MarketCatalogItem {
@@ -26,8 +37,77 @@ export interface MarketCatalogItem {
   imageUrl: string;
 }
 
+export interface EnginePosition {
+  userId: string;
+  marketId: string;
+  symbol: string;
+  side: 'long' | 'short';
+  qty: string;
+  entryPrice: string;
+  margin: string;
+  leverage: string;
+  realizedPnl: string;
+  cumulativeFunding?: string;
+  markPrice: string | null;
+  unrealizedPnl: string;
+}
+
+export interface InsuranceFundSnapshot {
+  balance: string;
+  highWaterMark: string;
+  adlThresholdRatio: string;
+  totalTradingFeeInflows: string;
+  totalLiquidationFees: string;
+  totalBankruptcySurpluses: string;
+  totalBadDebtPaid: string;
+  totalAdlOffset: string;
+  adlTriggerCount: number;
+  liquidationCount: number;
+  vaultPositionCount: number;
+}
+
+export interface AdlMatchRecord {
+  userId: string;
+  side: 'long' | 'short';
+  qty: string;
+  price: string;
+  pnlPercent: string;
+  effectiveLeverage: string;
+  adlRanking: string;
+  realizedPnl: string;
+}
+
+export interface LiquidationRecord {
+  id: string;
+  marketId: string;
+  symbol: string;
+  userId: string;
+  side: 'long' | 'short';
+  qty: string;
+  entryPrice: string;
+  markPrice: string;
+  liquidationPrice: string;
+  bankruptcyPrice: string;
+  bookFilledQty: string;
+  backstopQty: string;
+  adlQty: string;
+  liquidationFee: string;
+  bankruptcySurplus: string;
+  badDebt: string;
+  adlMatches: AdlMatchRecord[];
+  reason: 'mark_price' | 'funding_shortfall' | 'margin_exhausted' | 'order_fill';
+  timestamp: number;
+}
+
+export interface UserSnapshotEvent {
+  userId: string;
+  availableBalance: string;
+  lockedBalance: string;
+  positions: EnginePosition[];
+}
+
 export function marketCatalogItemToInfo(item: MarketCatalogItem): MarketInfo {
-  const [baseAsset = item.symbol, quoteAsset = ''] = item.symbol.split(/[_-]/);
+  const [baseAsset = item.symbol, quoteAsset = 'USDC'] = item.symbol.split(/[_-]/);
   return {
     id: item.id,
     slug: item.slug,
@@ -35,19 +115,18 @@ export function marketCatalogItemToInfo(item: MarketCatalogItem): MarketInfo {
     imageUrl: item.imageUrl,
     baseAsset,
     quoteAsset,
-    // The dashboard endpoint returns configuration; live metrics arrive over WS.
     markPrice: 0,
     indexPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    volume24h: 0,
+    lastTradedPrice: null,
+    isOracleHealthy: undefined,
     fundingRate: 0,
+    fundingPeriodHours: 1,
     fundingCountdown: '--:--',
-    openInterest: 0,
+    nextFundingTime: null,
     maxLeverage: 50,
     stepSize: 0.01,
     tickSize: 0.01,
+    priceHistory: [],
   };
 }
 
@@ -71,12 +150,148 @@ export function formatFundingCountdown(
 }
 
 export function mergeMarketCatalog(
-  fallback: MarketInfo[],
+  existing: MarketInfo[],
   catalog: MarketCatalogItem[],
 ): MarketInfo[] {
-  const catalogMarkets = catalog.map(marketCatalogItemToInfo);
-  const catalogIds = new Set(catalogMarkets.map((market) => market.id));
-  return [...catalogMarkets, ...fallback.filter((market) => !catalogIds.has(market.id))];
+  const byId = new Map(existing.map((m) => [m.id, m]));
+  return catalog.map((item) => {
+    const prev = byId.get(item.id);
+    const base = marketCatalogItemToInfo(item);
+    if (!prev) return base;
+    return {
+      ...base,
+      markPrice: prev.markPrice,
+      indexPrice: prev.indexPrice,
+      lastTradedPrice: prev.lastTradedPrice,
+      isOracleHealthy: prev.isOracleHealthy,
+      fundingRate: prev.fundingRate,
+      fundingPeriodHours: prev.fundingPeriodHours,
+      fundingCountdown: prev.fundingCountdown,
+      nextFundingTime: prev.nextFundingTime,
+      maxLeverage: prev.maxLeverage,
+      priceHistory: prev.priceHistory,
+    };
+  });
+}
+
+export function getPricePrecision(price: number): number {
+  if (!Number.isFinite(price) || price <= 0) return 2;
+  if (price >= 1000) return 2;
+  if (price >= 10) return 2;
+  if (price >= 1) return 4;
+  return 6;
+}
+
+export function formatPrice(price: number | null | undefined): string {
+  if (price == null || !Number.isFinite(price) || price <= 0) return '—';
+  const decimals = getPricePrecision(price);
+  return price.toLocaleString(undefined, {
+    minimumFractionDigits: Math.min(2, decimals),
+    maximumFractionDigits: decimals,
+  });
+}
+
+export function formatSize(size: number | null | undefined): string {
+  if (size == null || !Number.isFinite(size)) return '0.00';
+  const abs = Math.abs(size);
+  const decimals = abs >= 100 ? 2 : abs >= 1 ? 3 : 4;
+  return size.toFixed(decimals);
+}
+
+export function formatUsd(value: number | null | undefined, signed = false): string {
+  if (value == null || !Number.isFinite(value)) return '$0.00';
+  const absFormatted = Math.abs(value).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (signed) {
+    return `${value >= 0 ? '+' : '-'}$${absFormatted}`;
+  }
+  return `${value < 0 ? '-' : ''}$${absFormatted}`;
+}
+
+/**
+ * Matches engine/backend Hyperliquid isolated-margin liquidation formula:
+ * l = 1 / (2 * maxLeverage), MA = margin + uPnl - l * qty * mark, P_liq = P - side * MA / (Q * (1 - l * side))
+ */
+export function computeHyperliquidRisk(params: {
+  side: 'long' | 'short';
+  qty: number;
+  entryPrice: number;
+  isolatedMargin: number;
+  markPrice: number;
+  maxLeverage?: number;
+}): {
+  liquidationPrice: number;
+  bankruptcyPrice: number;
+  maintenanceMargin: number;
+  marginAvailable: number;
+} {
+  const { side, qty, entryPrice, isolatedMargin, markPrice, maxLeverage = 50 } = params;
+  if (qty <= 0 || entryPrice <= 0 || markPrice <= 0 || maxLeverage <= 0) {
+    return {
+      liquidationPrice: 0,
+      bankruptcyPrice: 0,
+      maintenanceMargin: 0,
+      marginAvailable: 0,
+    };
+  }
+  const sideNum = side === 'long' ? 1 : -1;
+  const l = 1 / (2 * maxLeverage);
+  const uPnl = (side === 'long' ? markPrice - entryPrice : entryPrice - markPrice) * qty;
+  const accountValue = isolatedMargin + uPnl;
+  const maintenanceMargin = qty * markPrice * l;
+  const marginAvailable = accountValue - maintenanceMargin;
+  const denom = qty * (1 - l * sideNum);
+  const rawLiq = denom > 0 ? markPrice - (marginAvailable * sideNum) / denom : 0;
+  const bankruptcyPrice = Math.max(0, entryPrice - (isolatedMargin * sideNum) / qty);
+  return {
+    liquidationPrice: Math.max(0, rawLiq),
+    bankruptcyPrice,
+    maintenanceMargin,
+    marginAvailable,
+  };
+}
+
+export function mapEnginePositionToPosition(
+  pos: EnginePosition,
+  fallbackMaxLeverage = 50,
+): Position {
+  const size = parseFloat(pos.qty) || 0;
+  const entryPrice = parseFloat(pos.entryPrice) || 0;
+  const margin = parseFloat(pos.margin) || 0;
+  const leverage = parseFloat(pos.leverage) || 1;
+  const markPrice = pos.markPrice !== null ? parseFloat(pos.markPrice) || entryPrice : entryPrice;
+  const pnl = parseFloat(pos.unrealizedPnl) || 0;
+  const realizedPnl = parseFloat(pos.realizedPnl) || 0;
+  const cumulativeFunding = parseFloat(pos.cumulativeFunding ?? '0') || 0;
+  const pnlPercent = margin > 0 ? (pnl / margin) * 100 : 0;
+  const risk = computeHyperliquidRisk({
+    side: pos.side,
+    qty: size,
+    entryPrice,
+    isolatedMargin: margin,
+    markPrice,
+    maxLeverage: fallbackMaxLeverage,
+  });
+
+  return {
+    id: `${pos.userId}:${pos.marketId}`,
+    marketId: pos.marketId,
+    symbol: pos.symbol,
+    side: pos.side,
+    size,
+    entryPrice,
+    markPrice,
+    liquidationPrice: risk.liquidationPrice,
+    bankruptcyPrice: risk.bankruptcyPrice,
+    margin,
+    leverage,
+    pnl,
+    pnlPercent,
+    realizedPnl,
+    cumulativeFunding,
+  };
 }
 
 export interface OrderbookLevel {
@@ -88,20 +303,25 @@ export interface OrderbookLevel {
 
 export interface OrderbookSnapshot {
   marketId: string;
+  symbol?: string;
   bids: OrderbookLevel[];
   asks: OrderbookLevel[];
   spread: number;
   spreadPercent: number;
   markPrice: number | null;
   indexPrice?: number | null;
+  isOracleHealthy?: boolean;
   fundingRate?: number | null;
+  fundingPeriodHours?: number | null;
   nextFundingTime?: number | null;
   maxLeverage?: number | null;
-  lastTradedPrice: number;
+  lastTradedPrice: number | null;
 }
 
 export interface Trade {
   id: string;
+  marketId?: string;
+  symbol?: string;
   price: number;
   size: number;
   side: 'buy' | 'sell';
@@ -117,10 +337,13 @@ export interface Position {
   entryPrice: number;
   markPrice: number;
   liquidationPrice: number;
+  bankruptcyPrice?: number;
   margin: number;
   leverage: number;
   pnl: number;
   pnlPercent: number;
+  realizedPnl?: number;
+  cumulativeFunding?: number;
 }
 
 export interface OpenOrder {
@@ -128,6 +351,7 @@ export interface OpenOrder {
   marketId: string;
   symbol: string;
   type: 'limit' | 'market';
+  timeInForce?: OrderTimeInForce;
   side: 'buy' | 'sell';
   price: number;
   qty: number;

@@ -43,7 +43,8 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
     setLoading(true);
 
     try {
-      await apiOnramp(token, amount);
+      await apiOnramp(token, amount, () => setError('Operation is pending'));
+      setError(null);
       setSuccess(true);
       onDepositSuccess(num);
       setTimeout(() => {

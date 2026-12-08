@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Routes,
@@ -12,9 +12,27 @@ import { LandingPage } from './components/LandingPage';
 import { TradingTerminal } from './components/TradingTerminal';
 import { AuthModal } from './components/AuthModal';
 import { BackpackDashboard } from './components/dashboard/BackpackDashboard';
-import { apiOnramp, isAuthenticated, request } from './services/api';
+import { AdminConsole } from './components/AdminConsole';
+import {
+  apiGetInsuranceFund,
+  apiGetLiquidations,
+  apiGetOpenPositions,
+  apiOnramp,
+  isAuthenticated,
+  safeApiCall,
+} from './services/api';
+import { MarketDataClient } from './services/websocket';
+import {
+  formatPrice,
+  formatSize,
+  formatUsd,
+  mapEnginePositionToPosition,
+  type InsuranceFundSnapshot,
+  type LiquidationRecord,
+  type Position,
+} from './types/exchange';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 
-// Protected Route Guard
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const [authed, setAuthed] = useState(() => isAuthenticated());
@@ -43,7 +61,6 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
-// 1. Landing Page Wrapper
 const LandingPageWrapper: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -110,187 +127,83 @@ const LandingPageWrapper: React.FC = () => {
   );
 };
 
-// 2. Trading Terminal Wrapper
 const TradingTerminalWrapper: React.FC = () => {
   const { marketSlug } = useParams<{ marketSlug?: string }>();
   const navigate = useNavigate();
-  const [authOpen, setAuthOpen] = useState(false);
 
   return (
-    <>
-      <TradingTerminal
-        onBackToLanding={() => navigate('/')}
-        marketSlug={marketSlug ? decodeURIComponent(marketSlug) : 'SOL-PERP'}
-        onNavigate={(path) => navigate(path)}
-      />
-      <AuthModal
-        isOpen={authOpen}
-        onClose={() => setAuthOpen(false)}
-        onAuthSuccess={() => setAuthOpen(false)}
-      />
-    </>
+    <TradingTerminal
+      onBackToLanding={() => navigate('/')}
+      marketSlug={marketSlug ? decodeURIComponent(marketSlug) : undefined}
+      onNavigate={(path) => navigate(path)}
+    />
   );
 };
 
-// 3. Admin Standalone Route
 const AdminPage: React.FC = () => {
   const navigate = useNavigate();
-  const [marketForm, setMarketForm] = useState({
-    slug: '',
-    symbol: '',
-    imageUrl: '',
-    wssURL: '',
-    httpsURL: '',
-  });
-  const [marketId, setMarketId] = useState('');
-  const [adminSecret, setAdminSecret] = useState('');
-  const [adminMessage, setAdminMessage] = useState('');
-  const [adminBusy, setAdminBusy] = useState(false);
-
-  const callAdmin = async (endpoint: string, body: unknown) => {
-    return request(endpoint, {
-      method: 'POST',
-      token: adminSecret,
-      body: JSON.stringify(body),
-    });
-  };
-
-  const submitMarket = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdminBusy(true);
-    setAdminMessage('');
-    try {
-      const data = await callAdmin('/admin/market', {
-        ...marketForm,
-        slug: marketForm.slug.trim(),
-        symbol: marketForm.symbol.trim(),
-      });
-      setMarketId(data.marketId);
-      setAdminMessage(data.message || 'Market created');
-    } catch (e: any) {
-      setAdminMessage(e.message);
-    } finally {
-      setAdminBusy(false);
-    }
-  };
-
-  const adminAction = async (action: 'retry' | 'launch') => {
-    setAdminBusy(true);
-    setAdminMessage('');
-    try {
-      const data = await callAdmin(
-        action === 'retry'
-          ? `/admin/market/${encodeURIComponent(marketId)}/retry`
-          : '/admin/markets/launch',
-        action === 'retry' ? {} : { marketId }
-      );
-      setAdminMessage(data.message || 'Done');
-    } catch (e: any) {
-      setAdminMessage(e.message);
-    } finally {
-      setAdminBusy(false);
-    }
-  };
 
   return (
     <main className="min-h-screen bg-[#000000] text-white p-6 md:p-12 font-sans select-none">
-      <button
-        onClick={() => navigate('/dashboard')}
-        className="mb-8 text-[#8e8e8e] hover:text-white transition-colors cursor-pointer"
-      >
-        ← Back to Dashboard
-      </button>
-      <section className="mx-auto max-w-3xl">
-        <p className="text-xs uppercase tracking-[.25em] text-[#8e8e8e]">Operations</p>
-        <h1 className="mt-2 text-4xl font-semibold">Market control</h1>
-        <p className="mt-3 text-[#8e8e8e]">
-          Create, initialize, and launch a market through the backend admin routes.
-        </p>
-        <label className="mt-8 block text-sm text-[#8e8e8e]">
-          Admin secret
-          <input
-            type="password"
-            value={adminSecret}
-            onChange={(e) => setAdminSecret(e.target.value)}
-            className="mt-2 w-full rounded-xl border border-white/10 bg-[#16171d] p-3 text-white focus:outline-none focus:border-white/30"
-          />
-        </label>
-        <form
-          onSubmit={submitMarket}
-          className="mt-5 grid gap-3 rounded-2xl border border-white/10 bg-[#121318] p-5"
+      <div className="mx-auto max-w-3xl">
+        <button
+          type="button"
+          onClick={() => navigate('/dashboard')}
+          className="mb-8 text-[#8e8e8e] hover:text-white transition-colors cursor-pointer text-sm"
         >
-          {(
-            [
-              ['slug', 'Market slug'],
-              ['symbol', 'Market symbol (for example SOL_USDC)'],
-              ['imageUrl', 'Image URL'],
-              ['wssURL', 'WebSocket feed URL'],
-              ['httpsURL', 'Depth snapshot URL'],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="text-sm text-[#8e8e8e]">
-              {label}
-              <input
-                required
-                pattern={key === 'symbol' ? '[A-Za-z0-9_-]+' : undefined}
-                value={marketForm[key]}
-                onChange={(e) =>
-                  setMarketForm({ ...marketForm, [key]: e.target.value })
-                }
-                className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 p-3 text-white focus:outline-none focus:border-white/30"
-              />
-            </label>
-          ))}
-          <button
-            disabled={adminBusy}
-            className="rounded-xl bg-white p-3 font-semibold text-black hover:bg-zinc-200 transition-colors cursor-pointer"
-          >
-            {adminBusy ? 'Working…' : 'Create market'}
-          </button>
-        </form>
-        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#121318] p-5">
-          <label className="text-sm text-[#8e8e8e]">
-            Market ID
-            <input
-              value={marketId}
-              onChange={(e) => setMarketId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 p-3 text-white focus:outline-none focus:border-white/30"
-            />
-          </label>
-          <div className="flex gap-3">
-            <button
-              disabled={!marketId || adminBusy}
-              onClick={() => adminAction('retry')}
-              className="flex-1 rounded-xl border border-white/15 p-3 hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Retry initialization
-            </button>
-            <button
-              disabled={!marketId || adminBusy}
-              onClick={() => adminAction('launch')}
-              className="flex-1 rounded-xl bg-emerald-400 p-3 font-semibold text-black hover:bg-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Launch market
-            </button>
-          </div>
+          ← Back to Dashboard
+        </button>
+        <div className="rounded-2xl border border-white/10 bg-[#141620] p-6">
+          <AdminConsole />
         </div>
-        {adminMessage && (
-          <p role="status" className="mt-4 text-sm text-zinc-300">
-            {adminMessage}
-          </p>
-        )}
-      </section>
+      </div>
     </main>
   );
 };
 
-// 4. Funding Profile Route
 const ProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const [authOpen, setAuthOpen] = useState(false);
   const [profileAmount, setProfileAmount] = useState('100');
   const [profileMessage, setProfileMessage] = useState('');
+  const [profileError, setProfileError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [availableBalance, setAvailableBalance] = useState(0);
+  const [lockedBalance, setLockedBalance] = useState(0);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [liquidations, setLiquidations] = useState<LiquidationRecord[]>([]);
+  const [insuranceFund, setInsuranceFund] = useState<InsuranceFundSnapshot | null>(null);
+
+  const username = localStorage.getItem('perps_username') || 'Trader';
+
+  const loadAccountAndRisk = useCallback(async () => {
+    const token = localStorage.getItem('perps_token');
+    const [ifData] = await safeApiCall(apiGetInsuranceFund());
+    if (ifData) setInsuranceFund(ifData.insuranceFund);
+
+    if (!token) return;
+    const [posData] = await safeApiCall(apiGetOpenPositions(token));
+    if (posData) {
+      setPositions(posData.positions.map((pos) => mapEnginePositionToPosition(pos)));
+    }
+    const [liqData] = await safeApiCall(apiGetLiquidations(token, { limit: 50 }));
+    if (liqData) {
+      setLiquidations(liqData.liquidations);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAccountAndRisk();
+    const client = new MarketDataClient();
+    client.onUserSnapshot((snap) => {
+      setAvailableBalance(parseFloat(snap.availableBalance) || 0);
+      setLockedBalance(parseFloat(snap.lockedBalance) || 0);
+      setPositions(snap.positions.map((pos) => mapEnginePositionToPosition(pos)));
+    });
+    client.connect({ token: localStorage.getItem('perps_token') });
+    return () => client.disconnect();
+  }, [loadAccountAndRisk]);
 
   const submitOnramp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -301,11 +214,16 @@ const ProfilePage: React.FC = () => {
     }
     setBusy(true);
     setProfileMessage('');
+    setProfileError('');
     try {
-      const data = await apiOnramp(token, profileAmount);
-      setProfileMessage(data.message || 'Balance updated');
+      const data = await apiOnramp(token, profileAmount, () => setProfileMessage('Operation is pending'));
+      setProfileMessage(data.message || 'Balance deposited');
+      const amt = parseFloat(profileAmount);
+      if (Number.isFinite(amt) && amt > 0) {
+        setAvailableBalance((prev) => prev + amt);
+      }
     } catch (e: any) {
-      setProfileMessage(e.message);
+      setProfileError(e?.message || 'Deposit failed');
     } finally {
       setBusy(false);
     }
@@ -314,64 +232,217 @@ const ProfilePage: React.FC = () => {
   return (
     <>
       <main className="min-h-screen bg-[#000000] p-6 text-white md:p-12 font-sans select-none">
-        <button
-          onClick={() => navigate('/dashboard')}
-          className="mb-8 text-[#8e8e8e] hover:text-white transition-colors cursor-pointer"
-        >
-          ← Back to Dashboard
-        </button>
-        <section className="mx-auto max-w-xl">
-          <p className="text-xs uppercase tracking-[.25em] text-[#8e8e8e]">Account</p>
-          <h1 className="mt-2 text-4xl font-semibold">Funding profile</h1>
-          <p className="mt-3 text-[#8e8e8e]">Add USDC collateral to your trading balance.</p>
-          <form
-            onSubmit={submitOnramp}
-            className="mt-8 rounded-2xl border border-white/10 bg-[#121318] p-6"
-          >
-            <label className="text-sm text-[#8e8e8e]">
-              Amount in USDC
-              <input
-                type="number"
-                min="0.01"
-                step="any"
-                required
-                value={profileAmount}
-                onChange={(e) => setProfileAmount(e.target.value)}
-                className="mt-2 w-full rounded-xl border border-white/10 bg-black/40 p-4 text-2xl text-white focus:outline-none focus:border-white/30"
-              />
-            </label>
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="flex items-center justify-between">
             <button
-              disabled={busy}
-              className="mt-4 w-full rounded-xl bg-white p-3 font-semibold text-black hover:bg-zinc-200 transition-colors cursor-pointer"
+              type="button"
+              onClick={() => navigate('/dashboard')}
+              className="text-[#8e8e8e] hover:text-white transition-colors cursor-pointer text-sm"
             >
-              {busy ? 'Submitting…' : 'Add collateral'}
+              ← Back to Dashboard
             </button>
-            {profileMessage && (
-              <p role="status" className="mt-4 text-sm text-zinc-300">
-                {profileMessage}
-              </p>
+            <button
+              type="button"
+              onClick={() => void loadAccountAndRisk()}
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </button>
+          </div>
+
+          <header>
+            <p className="text-xs uppercase tracking-[.25em] text-[#8e8e8e]">
+              Account · {username}
+            </p>
+            <h1 className="mt-2 text-3xl font-semibold">Profile, Collateral &amp; Risk</h1>
+          </header>
+
+          {/* Balance Summary + Deposit */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="rounded-2xl border border-white/10 bg-[#121318] p-6 space-y-4">
+              <h2 className="text-sm font-bold text-white">Live Engine Margin</h2>
+              <div className="grid grid-cols-3 gap-3 font-mono text-xs">
+                <div className="rounded-xl bg-black/40 border border-white/5 p-3">
+                  <div className="text-[10px] font-sans text-[#8e8e8e] uppercase">Total</div>
+                  <div className="text-sm font-bold text-white mt-1">
+                    {formatUsd(availableBalance + lockedBalance)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-black/40 border border-white/5 p-3">
+                  <div className="text-[10px] font-sans text-[#8e8e8e] uppercase">Available</div>
+                  <div className="text-sm font-bold text-emerald-400 mt-1">
+                    {formatUsd(availableBalance)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-black/40 border border-white/5 p-3">
+                  <div className="text-[10px] font-sans text-[#8e8e8e] uppercase">Locked</div>
+                  <div className="text-sm font-bold text-zinc-300 mt-1">
+                    {formatUsd(lockedBalance)}
+                  </div>
+                </div>
+              </div>
+
+              {insuranceFund && (
+                <div className="rounded-xl bg-black/40 border border-white/5 p-3.5 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 text-zinc-300">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <span>Global Insurance Fund</span>
+                  </div>
+                  <span className="font-mono font-bold text-emerald-400">
+                    {formatUsd(Number(insuranceFund.balance))}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={submitOnramp}
+              className="rounded-2xl border border-white/10 bg-[#121318] p-6"
+            >
+              <label className="text-sm text-[#8e8e8e] block">
+                Deposit USDC Collateral (POST /onramp)
+                <input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+                  value={profileAmount}
+                  onChange={(e) => setProfileAmount(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-white/10 bg-black/40 p-3.5 text-xl font-mono text-white focus:outline-none focus:border-white/30"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy}
+                className="mt-4 w-full rounded-xl bg-white p-3 text-xs font-semibold text-black hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'Submitting…' : 'Add collateral'}
+              </button>
+              {profileMessage && (
+                <p role="status" className="mt-3 text-xs text-emerald-400">
+                  {profileMessage}
+                </p>
+              )}
+              {profileError && (
+                <p role="alert" className="mt-3 text-xs text-red-400">
+                  {profileError}
+                </p>
+              )}
+            </form>
+          </div>
+
+          {/* Open Positions */}
+          <div className="rounded-2xl border border-white/10 bg-[#121318] p-6">
+            <h2 className="text-sm font-bold mb-3">Open Positions ({positions.length})</h2>
+            {positions.length === 0 ? (
+              <p className="text-xs text-[#8e8e8e]">No open positions.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead>
+                    <tr className="text-[10px] uppercase font-sans text-[#8e8e8e] border-b border-white/10">
+                      <th className="py-2 pr-3">Market</th>
+                      <th className="pr-3">Side</th>
+                      <th className="pr-3">Size</th>
+                      <th className="pr-3">Entry</th>
+                      <th className="pr-3">Mark</th>
+                      <th className="pr-3">Est. Liq</th>
+                      <th className="text-right">uPnL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {positions.map((pos) => (
+                      <tr key={pos.id}>
+                        <td className="py-2.5 pr-3 font-sans font-semibold">{pos.symbol}</td>
+                        <td
+                          className={`pr-3 uppercase ${
+                            pos.side === 'long' ? 'text-emerald-400' : 'text-red-400'
+                          }`}
+                        >
+                          {pos.side} {pos.leverage.toFixed(1).replace(/\.0$/, '')}x
+                        </td>
+                        <td className="pr-3">{formatSize(pos.size)}</td>
+                        <td className="pr-3">${formatPrice(pos.entryPrice)}</td>
+                        <td className="pr-3">${formatPrice(pos.markPrice)}</td>
+                        <td className="pr-3 text-amber-400">${formatPrice(pos.liquidationPrice)}</td>
+                        <td
+                          className={`text-right ${
+                            pos.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'
+                          }`}
+                        >
+                          {formatUsd(pos.pnl, true)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </form>
-        </section>
+          </div>
+
+          {/* Liquidation History */}
+          <div className="rounded-2xl border border-white/10 bg-[#121318] p-6">
+            <h2 className="text-sm font-bold mb-3">
+              Liquidation &amp; ADL History ({liquidations.length})
+            </h2>
+            {liquidations.length === 0 ? (
+              <p className="text-xs text-[#8e8e8e]">No liquidation records.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead>
+                    <tr className="text-[10px] uppercase font-sans text-[#8e8e8e] border-b border-white/10">
+                      <th className="py-2 pr-3">Time</th>
+                      <th className="pr-3">Market</th>
+                      <th className="pr-3">Side</th>
+                      <th className="pr-3">Qty</th>
+                      <th className="pr-3">Mark / Liq</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {liquidations.map((liq) => (
+                      <tr key={liq.id}>
+                        <td className="py-2.5 pr-3 text-zinc-400">
+                          {new Date(liq.timestamp).toLocaleString()}
+                        </td>
+                        <td className="pr-3 font-sans font-semibold">{liq.symbol}</td>
+                        <td className="pr-3 uppercase">{liq.side}</td>
+                        <td className="pr-3">{liq.qty}</td>
+                        <td className="pr-3">
+                          ${formatPrice(Number(liq.markPrice))} / $
+                          {formatPrice(Number(liq.liquidationPrice))}
+                        </td>
+                        <td className="text-zinc-400">{liq.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       </main>
+
       <AuthModal
         isOpen={authOpen}
         onClose={() => setAuthOpen(false)}
-        onAuthSuccess={() => setAuthOpen(false)}
+        onAuthSuccess={() => {
+          setAuthOpen(false);
+          void loadAccountAndRisk();
+        }}
       />
     </>
   );
 };
 
-// Main App with React Browser Router
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Public Landing Page: Accessible by everyone, unauthenticated default */}
         <Route path="/" element={<LandingPageWrapper />} />
 
-        {/* Protected Dashboard & Market Routes: Require Authentication */}
         <Route
           path="/dashboard"
           element={
@@ -421,7 +492,6 @@ export const App: React.FC = () => {
           }
         />
 
-        {/* Fallback route: allow user to only access landing page if not authenticated */}
         <Route
           path="*"
           element={
