@@ -1,9 +1,7 @@
 
 import { describe, expect, test } from 'bun:test';
-import {
-    getSortedPrices,
-    type Bid,
-} from '../src/matching';
+import { getSortedPrices } from '../src/domain/matching/bookHelpers';
+import type { Bid } from '../src/domain/order.types';
 
 function createLevels(prices: string[]): Map<string, Bid> {
     return new Map(
