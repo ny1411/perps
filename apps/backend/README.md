@@ -29,6 +29,7 @@ bun run dev    # bun run src/index.ts (port 3000)
 | `POST /auth/signup` | None | Creates `User` (`username`, `email`, `password.length >= 8`). |
 | `POST /auth/signin` | None | Validates credentials and returns 1h JWT (`{ userId }`). |
 | `GET /dashboard` | JWT (`token`) | Lists `Market` records (`id`, `slug`, `symbol`, `imageUrl`) from Postgres. |
+| `GET /account` | JWT (`token`) | Returns safe profile fields (`id`, `username`, `email`) and an engine account snapshot (`userId`, `availableBalance`, `lockedBalance`, `positions`). Decimal balances remain strings. Returns 503 if the engine times out. |
 | `POST /onramp` | JWT (`token`) | Dispatches a deposit delta and initialization balance to the engine. The durable reply consumer projects the committed total to Postgres before resolving the waiter. |
 | `POST /orders` | JWT (`token`) | Validates `marketId`, `orderType` (`limit`/`market`), `side` (`buy`/`sell`), `qty > 0`, `leverage >= 1`, `time_in_force` (`gtc`/`ioc`/`fok` for limit; `ioc`/`fok` for market), optional `price`; dispatches `create_order`. |
 | `DELETE /orders` | JWT (`token`) | Verifies user exists in Postgres, validates `orderId` (`order-*`), dispatches `cancel_order`. |

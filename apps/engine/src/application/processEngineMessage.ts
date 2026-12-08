@@ -1,5 +1,6 @@
 import type { ToEngine } from 'commons';
 import { handleOnramp } from './commands/onramp';
+import { handleGetAccount } from './commands/getAccount';
 import { handleCreateMarket } from './commands/createMarket';
 import { handleCancelOrder } from './commands/cancelOrder';
 import { handleCreateOrder } from './commands/createOrder';
@@ -32,6 +33,9 @@ export async function processEngineMessage(
 
 		case 'get_positions':
 			return handleGetPositions(message, options);
+
+		case 'get_account':
+			return handleGetAccount(message, options);
 
 		case 'get_insurance_fund':
 			return handleGetInsuranceFund(message, options);

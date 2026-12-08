@@ -95,6 +95,10 @@ export type ToEngine = EngineCommandMetadata &
 				fundingRate?: string;
 		  }
 		| {
+				messageType: 'get_account';
+				userId: string;
+		  }
+		| {
 				messageType: 'get_positions';
 				userId: string;
 				marketId?: string;
@@ -157,6 +161,13 @@ export type Result = {
 	fills: MatchFill[];
 };
 
+export type AccountSnapshot = {
+	userId: string;
+	availableBalance: string;
+	lockedBalance: string;
+	positions: EnginePosition[];
+};
+
 export type EngineReply = {
 	loopbackId: string;
 	status?: 'accepted' | 'rejected';
@@ -167,6 +178,7 @@ export type EngineReply = {
 	result?: Result;
 	balanceUpdates?: Record<string, string>;
 	positions?: EnginePosition[];
+	account?: AccountSnapshot;
 	insuranceFund?: InsuranceFundSnapshot;
 	liquidations?: LiquidationRecord[];
 };

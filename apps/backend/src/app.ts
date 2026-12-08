@@ -199,6 +199,64 @@ export function createApp() {
 		}
 	});
 
+	app.get('/account', authMiddleware, async (req, res) => {
+		res.set('Cache-Control', 'no-store');
+		try {
+			const userId = req.userId!;
+			const user = await prisma.user.findFirst({
+				where: { id: userId },
+				select: { id: true, username: true, email: true },
+			});
+			if (!user) {
+				return res
+					.status(404)
+					.json({ status: 'error', message: 'User not found' });
+			}
+
+			const reply = await sendToEngineQueue({
+				messageType: 'get_account',
+				userId,
+			});
+			if (reply.status === 'rejected') {
+				return res.status(422).json({
+					status: 'error',
+					message: reply.message ?? 'Engine rejected the request',
+				});
+			}
+			if (
+				reply.status !== 'accepted' ||
+				!reply.account ||
+				reply.account.userId !== userId ||
+				!Array.isArray(reply.account.positions) ||
+				typeof reply.account.availableBalance !== 'string' ||
+				typeof reply.account.lockedBalance !== 'string'
+			) {
+				return res
+					.status(502)
+					.json({ status: 'error', message: 'Invalid engine response' });
+			}
+			return res.status(200).json({
+				status: 'success',
+				user: { id: user.id, username: user.username, email: user.email },
+				account: reply.account,
+			});
+		} catch (e) {
+			if (e instanceof OperationPendingError) {
+				return res.status(503).json({
+					status: 'error',
+					message: 'Account temporarily unavailable',
+				});
+			}
+			if (e instanceof Prisma.PrismaClientKnownRequestError) {
+				const { code, message } = getPrismaErrorDetails(e);
+				return res.status(code ?? 500).json({ status: 'error', message });
+			}
+			return res
+				.status(500)
+				.json({ status: 'error', message: 'Unable to fetch account' });
+		}
+	});
+
 	app.use('/operations', operationsRouter);
 	app.use('/orders', ordersRoute);
 
