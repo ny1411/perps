@@ -50,8 +50,8 @@ flowchart TB
 | `POST /onramp` | JWT (`token`) | Adds positive `amount` to Postgres `User.balance`, sends new total via `onramp` to engine, persists on `accepted`. |
 | `POST /orders` | JWT (`token`) | Validates `limit`/`market` (`gtc`/`ioc`/`fok` for limit, `ioc`/`fok` for market), `leverage >= 1`, dispatches `create_order`. |
 | `DELETE /orders` | JWT (`token`) | Validates `orderId` (`order-*`) and user existence, dispatches `cancel_order`. |
-| `POST /admin/market`, `POST /admin/market/:marketId/retry` | `ADMIN_SECRET` (`token`) | Stores `Market` (`slug`, `symbol`, `imageUrl`, `wssURL`, `httpsURL`), dispatches `create_market` (retry re-dispatches). |
-| `POST /admin/markets/launch` | `ADMIN_SECRET` (`token`) | Re-initializes market and sends all Postgres `User.balance` totals to engine via `onramp`. |
+| `POST /admin/market`, `POST /admin/market/:marketId/retry` | Admin JWT (`token`) + `ADMIN_SECRET` (`x-admin-key`) | Stores `Market` (`slug`, `symbol`, `imageUrl`, `wssURL`, `httpsURL`), dispatches `create_market` (retry re-dispatches). |
+| `POST /admin/markets/launch` | Admin JWT (`token`) + `ADMIN_SECRET` (`x-admin-key`) | Re-initializes market and sends all Postgres `User.balance` totals to engine via `onramp`. |
 
 ### 2. `apps/engine` (Bun worker)
 - **Startup:** Restores latest `snapshot-*.json` matching `SNAPSHOT_VERSION` (`src/infrastructure/snapshot/snapshot.ts`), replays unacknowledged/newer `engine` stream entries (`replayFromLastProcessedId`), ensures Redis consumer groups (`engine`, `client-ws`), schedules snapshots every 10 minutes, and runs `readFromEngineQueue()`, `sendMarketDataToClientWebSocket()` (1s), and `sendBalanceDataToClientWebSocket()` (1s).

@@ -1,3 +1,4 @@
+import { authMiddleware } from '../middleware/authMiddleware';
 import { Router } from 'express';
 import { prisma } from 'db';
 import jwt from 'jsonwebtoken';
@@ -103,5 +104,20 @@ authRouter.post('/signin', async (req, res) => {
 			status: 'error',
 			message: message,
 		});
+	}
+});
+
+// Lightweight identity endpoint, independent of engine availability.
+authRouter.get('/me', authMiddleware, async (req, res) => {
+	res.set('Cache-Control', 'no-store');
+	try {
+		const user = await prisma.user.findUnique({
+			where: { id: req.userId! },
+			select: { id: true, username: true, email: true, isAdmin: true },
+		});
+		if (!user) return res.status(401).json({ status: 'error', message: 'Unauthorized' });
+		return res.json({ status: 'success', user });
+	} catch {
+		return res.status(503).json({ status: 'error', message: 'User verification unavailable' });
 	}
 });

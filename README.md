@@ -23,7 +23,7 @@ Bun + Turborepo monorepo for a perpetuals DEX prototype with an in-memory matchi
 - **Env vars:**
   - `DATABASE_URL` — PostgreSQL connection string (`packages/db`, `apps/backend`, `apps/ws`).
   - `PUBLIC_JWT_SECRET` — JWT signing/verification secret (`apps/backend`, `apps/client-ws`).
-  - `ADMIN_SECRET` — Admin token header secret (`apps/backend` `/admin/*`).
+  - `ADMIN_SECRET` — Extra admin verification secret sent in `x-admin-key` after JWT and database admin verification (`apps/backend` `/admin/*`).
   - `SNAPSHOT_VERSION` — Snapshot schema tag required by `apps/engine` to save/restore state.
 
 ## Commands

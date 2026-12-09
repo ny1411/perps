@@ -3,10 +3,11 @@ import { Router } from 'express';
 import { ENGINE_OPERATIONS_KEY } from 'commons';
 import { client } from '../infrastructure/redis/engineQueue/redisClient';
 import { authMiddleware } from '../middleware/authMiddleware';
+import { verifyAdminAccess } from '../middleware/isAdmin';
 import { parseEngineWireReply } from '../infrastructure/redis/engineQueue/parseEngineWireReply';
 
 export const operationsRouter = Router();
-operationsRouter.get('/:operationId', async (req, res, next) => {
+operationsRouter.get('/:operationId', authMiddleware, async (req, res, next) => {
 	try {
 		const raw = await client.hGet(
 			ENGINE_OPERATIONS_KEY,
@@ -36,27 +37,16 @@ operationsRouter.get('/:operationId', async (req, res, next) => {
 							operationId: req.params.operationId,
 						},
 			);
-		if (
-			process.env.ADMIN_SECRET &&
-			req.headers.token === process.env.ADMIN_SECRET
-		)
-			return send();
-		if (operation.userId) {
-			return authMiddleware(req, res, () => {
-				if (req.userId !== operation.userId) {
-					return res
-						.status(403)
-						.json({ status: 'error', message: 'Forbidden' });
-				}
-				return send();
+		if (operation.userId && req.userId === operation.userId) return send();
+		res.set('Cache-Control', 'no-store');
+		const adminAccess = await verifyAdminAccess(req);
+		if (!adminAccess.ok) {
+			return res.status(adminAccess.status).json({
+				status: 'error',
+				message: adminAccess.message,
 			});
 		}
-		if (
-			!process.env.ADMIN_SECRET ||
-			req.headers.token !== process.env.ADMIN_SECRET
-		) {
-			return res.status(401).json({ status: 'error', message: 'Unauthorized' });
-		}
+		req.isAdmin = true;
 		return send();
 	} catch (error) {
 		next(error);

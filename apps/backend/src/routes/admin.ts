@@ -5,8 +5,11 @@ import { Router } from 'express';
 
 import { getPrismaErrorDetails } from 'db/handleErrors';
 import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEngineQueue';
+import { authMiddleware } from '../middleware/authMiddleware';
+import { isAdmin } from '../middleware/isAdmin';
 
 export const adminRoute = Router();
+adminRoute.use(authMiddleware, isAdmin);
 
 function parseStoredMarketFeeds(
 	feeds: Array<{
@@ -56,22 +59,6 @@ adminRoute.post('/market', async (req, res) => {
 		return res.status(400).json({
 			status: 'error',
 			message: feedValidation.error,
-		});
-	}
-
-	const token = req.headers.token;
-
-	if (!process.env.ADMIN_SECRET) {
-		return res.status(500).json({
-			status: 'error',
-			message: 'Admin secret not available in server',
-		});
-	}
-
-	if (typeof token !== 'string' || token !== process.env.ADMIN_SECRET) {
-		return res.status(401).json({
-			status: 'error',
-			message: 'Invalid token',
 		});
 	}
 
@@ -140,22 +127,6 @@ adminRoute.post('/market', async (req, res) => {
 });
 
 adminRoute.post('/market/:marketId/retry', async (req, res) => {
-	const secret = process.env.ADMIN_SECRET;
-	const token = req.headers.token;
-
-	if (!secret) {
-		return res.status(500).json({
-			status: 'error',
-			message: 'Admin secret not configured',
-		});
-	}
-
-	if (typeof token !== 'string' || token !== secret) {
-		return res.status(401).json({
-			status: 'error',
-			message: 'Invalid token',
-		});
-	}
 	try {
 		const market = await prisma.market.findUnique({
 			where: { id: req.params.marketId },
@@ -223,21 +194,6 @@ adminRoute.post('/markets/launch', async (req, res) => {
 		return res.status(400).json({
 			status: 'error',
 			message: 'Enter valid details',
-		});
-	}
-
-	const token = req.headers.token;
-	if (!process.env.ADMIN_SECRET) {
-		return res.status(500).json({
-			status: 'error',
-			message: 'Admin secret not available in server',
-		});
-	}
-
-	if (typeof token !== 'string' || token !== process.env.ADMIN_SECRET) {
-		return res.status(401).json({
-			status: 'error',
-			message: 'Invalid token',
 		});
 	}
 
