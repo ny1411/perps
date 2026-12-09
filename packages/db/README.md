@@ -11,7 +11,7 @@ PostgreSQL access layer using Prisma 7 (`@prisma/adapter-pg` + `pg`).
 
 ## Active Schema Models (`prisma/schema.prisma`)
 
-- **`User`**: `id` (UUID), `username`, `email` (unique), `password`, `balance` (decimal string, default `"0"`), `createdAt`, `updatedAt`.
+- **`User`**: `id` (UUID), `username`, `email` (unique), `password`, `balance` (decimal string, default `"0"`), `isAdmin` (boolean, default `false`), `createdAt`, `updatedAt`.
 - **`Market`**: `id` (UUID), `slug` (unique), `symbol`, `imageUrl`, `feeds` (`MarketFeed[]`), `createdAt`, `updatedAt`.
 - **`MarketFeed`**: `id` (UUID), `marketId`, `exchange`, `wssURL`, `httpsURL`, `weight`, `createdAt`, `updatedAt` (`@@unique([marketId, exchange])`).
 
@@ -22,3 +22,16 @@ bun install
 bunx prisma generate
 bunx prisma migrate deploy
 ```
+
+## Admin access
+
+Migration `20261209000000_add_user_is_admin` adds `User.isAdmin` with a non-null default of `false`. It does not promote any existing account.
+
+From `packages/db`, using the configured `DATABASE_URL`, explicitly grant or revoke access by immutable user ID:
+
+```bash
+bun run scripts/set-admin.ts <user-id> true
+bun run scripts/set-admin.ts <user-id> false
+```
+
+This script requires database access and has no public HTTP endpoint. The backend checks the current database value on each privileged request, so revocation does not require JWT expiration. Admin requests also require the backend's `ADMIN_SECRET` in `x-admin-key`.

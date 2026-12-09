@@ -14,11 +14,12 @@ datasource db {
 
 // models
 model User {
-  id       String @id @default(uuid())
+  id       String  @id @default(uuid())
   username String
-  email    String @unique
+  email    String  @unique
   password String
-  balance  String @default("0")
+  balance  String  @default("0")
+  isAdmin  Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt()
