@@ -7,6 +7,7 @@ interface AccountOverviewBannerProps {
   lockedMargin: number;
   unrealizedPnl: number;
   openPositionsCount: number;
+  isAdmin?: boolean;
   onOpenDeposit: () => void;
   onOpenAdmin: () => void;
   onOpenProfile?: () => void;
@@ -19,6 +20,7 @@ export const AccountOverviewBanner: React.FC<AccountOverviewBannerProps> = ({
   lockedMargin,
   unrealizedPnl,
   openPositionsCount,
+  isAdmin = false,
   onOpenDeposit,
   onOpenAdmin,
   onOpenProfile,
@@ -116,14 +118,16 @@ export const AccountOverviewBanner: React.FC<AccountOverviewBannerProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className="h-8 px-3.5 rounded-full bg-white/10 text-white hover:bg-white/15 border border-white/15 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Market Control</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="h-8 px-3.5 rounded-full bg-white/10 text-white hover:bg-white/15 border border-white/15 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Market Control</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

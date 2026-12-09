@@ -14,6 +14,10 @@ import { AuthModal } from './components/AuthModal';
 import { BackpackDashboard } from './components/dashboard/BackpackDashboard';
 import { AdminConsole } from './components/AdminConsole';
 import {
+  resolveAdminRouteDecision,
+  useAdminAccess,
+} from './hooks/useAdminAccess';
+import {
   apiGetInsuranceFund,
   apiGetLiquidations,
   apiGetAccount,
@@ -56,6 +60,63 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   if (!authed) {
     return <Navigate to="/" state={{ from: location, requireAuth: true }} replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const authed = isAuthenticated();
+  const token = authed ? localStorage.getItem('perps_token') : null;
+  const { status, refresh } = useAdminAccess(token);
+  const decision = resolveAdminRouteDecision({ isAuthenticated: authed, status });
+
+  if (decision === 'redirect-home') {
+    return <Navigate to="/" state={{ from: location, requireAuth: true }} replace />;
+  }
+
+  if (decision === 'loading') {
+    return (
+      <main className="min-h-screen bg-[#000000] text-white flex items-center justify-center p-6 font-sans select-none">
+        <p role="status" className="text-sm text-zinc-400">
+          Verifying administrator access...
+        </p>
+      </main>
+    );
+  }
+
+  if (decision === 'error') {
+    return (
+      <main className="min-h-screen bg-[#000000] text-white flex items-center justify-center p-6 font-sans select-none">
+        <div className="max-w-md rounded-2xl border border-white/10 bg-[#141620] p-6 text-center space-y-4">
+          <p role="alert" className="text-sm text-zinc-300">
+            Unable to verify administrator access.
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard', { replace: true })}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white cursor-pointer"
+            >
+              Back to Dashboard
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (decision === 'redirect-dashboard') {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return <>{children}</>;
@@ -468,7 +529,9 @@ export const App: React.FC = () => {
           path="/admin"
           element={
             <ProtectedRoute>
-              <AdminPage />
+              <AdminRoute>
+                <AdminPage />
+              </AdminRoute>
             </ProtectedRoute>
           }
         />

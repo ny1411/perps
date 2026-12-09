@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  apiGetCurrentUser,
   apiAdminCreateMarket,
   apiAdminLaunchMarket,
   apiAdminRetryMarket,
@@ -102,6 +103,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'create' | 'retry' | 'launch'>('create');
   const [adminSecret, setAdminSecret] = useState('');
+  const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
 
   const [slug, setSlug] = useState(PRESETS.SOL.slug);
   const [symbol, setSymbol] = useState(PRESETS.SOL.symbol);
@@ -134,7 +136,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   };
 
   useEffect(() => {
-    void fetchCatalog();
+    let active = true;
+    const token = localStorage.getItem('perps_token');
+    if (!token) { setAccess('denied'); return; }
+    void apiGetCurrentUser(token).then(({ user }) => {
+      if (!active) return;
+      setAccess(user.isAdmin ? 'allowed' : 'denied');
+      if (user.isAdmin) void fetchCatalog();
+    }).catch(() => { if (active) setAccess('error'); });
+    return () => { active = false; };
   }, []);
 
   const loadPreset = (preset: PresetKey) => {
@@ -223,7 +233,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
     setLoading(true);
     try {
-      const res = await apiAdminCreateMarket(adminSecret.trim(), {
+      const res = await apiAdminCreateMarket(localStorage.getItem('perps_token') ?? '', adminSecret.trim(), {
         slug: slug.trim(),
         symbol: symbol.trim(),
         imageUrl: imageUrl.trim(),
@@ -264,7 +274,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
     setLoading(true);
     try {
-      const res = await apiAdminRetryMarket(adminSecret.trim(), marketId.trim(), () => setSuccessMsg('Operation is pending'));
+      const res = await apiAdminRetryMarket(localStorage.getItem('perps_token') ?? '', adminSecret.trim(), marketId.trim(), () => setSuccessMsg('Operation is pending'));
       setSuccessMsg(res.message || 'Market initialization retried successfully');
       onMarketMutated?.();
     } catch (err: any) {
@@ -290,7 +300,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
     setLoading(true);
     try {
-      const res = await apiAdminLaunchMarket(adminSecret.trim(), marketId.trim(), () => setSuccessMsg('Operation is pending'));
+      const res = await apiAdminLaunchMarket(localStorage.getItem('perps_token') ?? '', adminSecret.trim(), marketId.trim(), () => setSuccessMsg('Operation is pending'));
       setSuccessMsg(res.message || 'Market launched and user balances seeded');
       onMarketMutated?.();
     } catch (err: any) {
@@ -299,6 +309,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setLoading(false);
     }
   };
+
+  if (access !== 'allowed') {
+    return <p role="status" className="text-sm text-slate-300">{access === 'loading' ? 'Checking admin access...' : access === 'denied' ? 'An administrator account is required.' : 'Unable to verify admin access. Reopen this panel to retry.'}</p>;
+  }
 
   return (
     <div className="text-white font-sans">
@@ -322,7 +336,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       {/* Admin Secret Input */}
       <div className="mb-4 bg-[#0d0e14] p-3 rounded-xl border border-white/10">
         <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-          Admin Secret (header: <code className="text-purple-300">token</code>)
+          Admin Secret (header: <code className="text-purple-300">x-admin-key</code>)
         </label>
         <input
           type="password"

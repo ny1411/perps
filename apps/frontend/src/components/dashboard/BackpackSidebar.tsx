@@ -17,6 +17,7 @@ interface BackpackSidebarProps {
   onNavigateToTrade: () => void;
   onNavigateToProfile: () => void;
   onOpenAdmin: () => void;
+  isAdmin?: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -27,6 +28,7 @@ export const BackpackSidebar: React.FC<BackpackSidebarProps> = ({
   onNavigateToTrade,
   onNavigateToProfile,
   onOpenAdmin,
+  isAdmin = false,
   isCollapsed,
   onToggleCollapse,
 }) => {
@@ -129,17 +131,19 @@ export const BackpackSidebar: React.FC<BackpackSidebarProps> = ({
             {!isCollapsed && <span>Profile &amp; Collateral</span>}
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className={`flex items-center gap-3 px-3 py-2 rounded-xl text-[#8e8e8e] hover:text-white hover:bg-white/5 transition-all cursor-pointer ${
-              isCollapsed ? 'justify-center px-0' : ''
-            }`}
-            title="Market Control"
-          >
-            <ShieldCheck className="w-4 h-4 flex-shrink-0" />
-            {!isCollapsed && <span>Market Control</span>}
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className={`flex items-center gap-3 px-3 py-2 rounded-xl text-[#8e8e8e] hover:text-white hover:bg-white/5 transition-all cursor-pointer ${
+                isCollapsed ? 'justify-center px-0' : ''
+              }`}
+              title="Market Control"
+            >
+              <ShieldCheck className="w-4 h-4 flex-shrink-0" />
+              {!isCollapsed && <span>Market Control</span>}
+            </button>
+          )}
         </nav>
       </div>
 

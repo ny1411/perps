@@ -211,6 +211,7 @@ export interface RequestOptions extends RequestInit {
   retry?: boolean | number;
   retryDelayMs?: number;
   token?: string | null;
+  adminKey?: string;
   skipAuthExpiredEvent?: boolean;
 }
 
@@ -220,6 +221,17 @@ export async function request<T = any>(
 ): Promise<T> {
   const method = (options.method || 'GET').toUpperCase();
   const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_BASE}${endpoint}`;
+
+  if (endpoint.startsWith('/admin') && !options.adminKey?.trim()) {
+    throw new ApiError({
+      message: 'x-admin-key is required for admin routes.',
+      status: 403,
+      statusText: 'Forbidden',
+      code: 'FORBIDDEN',
+      url: endpoint,
+      method,
+    });
+  }
   const timeoutMs = options.timeoutMs ?? 12000;
   const maxRetries =
     method !== 'GET' || options.retry === false ? 0 :
@@ -251,6 +263,10 @@ export async function request<T = any>(
 
     if (options.body && typeof options.body === 'string' && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
+    }
+
+    if (options.adminKey) {
+      headers['x-admin-key'] = options.adminKey;
     }
 
     if (options.token) {
@@ -327,8 +343,8 @@ export async function request<T = any>(
         }
       }
 
-      // Handle 401 Unauthorized globally (skip for /admin routes which use ADMIN_SECRET rather than user JWT)
-      if (response.status === 401 && !options.skipAuthExpiredEvent && !endpoint.startsWith('/admin')) {
+      // A 401 means the user JWT is no longer valid, including on admin routes.
+      if (response.status === 401 && !options.skipAuthExpiredEvent) {
         try {
           localStorage.removeItem('perps_token');
           localStorage.removeItem('perps_username');
@@ -355,7 +371,7 @@ export async function request<T = any>(
           await new Promise(resolve => setTimeout(resolve, 1000));
           let operation;
           try {
-            operation = await apiGetOperation(options.token ?? '', parsedJson.operationId);
+            operation = await apiGetOperation(options.token ?? '', parsedJson.operationId, options.adminKey);
           } catch {
             break;
           }
@@ -716,6 +732,7 @@ export async function apiGetLiquidations(
 
 // 10. POST /admin/market
 export async function apiAdminCreateMarket(
+  token: string,
   adminSecret: string,
   params: {
     slug: string;
@@ -728,45 +745,49 @@ export async function apiAdminCreateMarket(
   return request<{ status: string; message: string; marketId?: string }>('/admin/market', {
     onPending,
     method: 'POST',
-    token: adminSecret,
-    skipAuthExpiredEvent: true,
+    token,
+    adminKey: adminSecret,
     body: JSON.stringify(params),
   });
 }
 
 // 11. POST /admin/market/:marketId/retry
-export async function apiAdminRetryMarket(adminSecret: string, marketId: string, onPending?: () => void) {
+export async function apiAdminRetryMarket(token: string, adminSecret: string, marketId: string, onPending?: () => void) {
   return request<{ status: string; message: string; marketId?: string }>(
     `/admin/market/${encodeURIComponent(marketId)}/retry`,
     {
       onPending,
       method: 'POST',
-      token: adminSecret,
-      skipAuthExpiredEvent: true,
+      token,
+    adminKey: adminSecret,
       body: JSON.stringify({}),
     }
   );
 }
 
 // 12. POST /admin/markets/launch
-export async function apiAdminLaunchMarket(adminSecret: string, marketId: string, onPending?: () => void) {
+export async function apiAdminLaunchMarket(token: string, adminSecret: string, marketId: string, onPending?: () => void) {
   return request<{ status: string; message: string }>('/admin/markets/launch', {
     onPending,
     method: 'POST',
-    token: adminSecret,
-    skipAuthExpiredEvent: true,
+    token,
+    adminKey: adminSecret,
     body: JSON.stringify({ marketId }),
   });
 }
 
 // Polling this endpoint observes the original operation; it never resubmits it.
-export function apiGetOperation(token: string, operationId: string) {
+export function apiGetOperation(token: string, operationId: string, adminKey?: string) {
   return request<{
     status: 'pending' | 'completed';
     message?: string;
     response?: Record<string, unknown>;
     reply?: { status: 'accepted' | 'rejected'; message?: string; code?: string; result?: unknown };
   }>(`/operations/${encodeURIComponent(operationId)}`, {
-    token, retry: false, skipAuthExpiredEvent: true,
+    token, adminKey, retry: false,
   });
+}
+
+export function apiGetCurrentUser(token: string) {
+  return request<{ status: string; user: { id: string; username: string; email: string; isAdmin: boolean } }>('/auth/me', { token });
 }

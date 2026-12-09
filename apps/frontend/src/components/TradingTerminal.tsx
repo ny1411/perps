@@ -24,6 +24,7 @@ import { PositionsTable } from './PositionsTable';
 import { AuthModal } from './AuthModal';
 import { OnrampModal } from './OnrampModal';
 import { AdminModal } from './AdminModal';
+import { useAdminAccess } from '../hooks/useAdminAccess';
 import {
   apiCreateOrder,
   apiGetDashboard,
@@ -80,6 +81,13 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [isWsConnected, setIsWsConnected] = useState(false);
+  const { isAdmin } = useAdminAccess(session.token);
+
+  useEffect(() => {
+    if (!isAdmin && adminModalOpen) {
+      setAdminModalOpen(false);
+    }
+  }, [isAdmin, adminModalOpen]);
 
   const clientRef = useRef<MarketDataClient | null>(null);
   const accountRevision = useRef(0);
@@ -464,6 +472,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
         availableMarkets={markets}
         onSelectMarket={handleSelectMarket}
         userSession={session}
+        isAdmin={isAdmin}
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenDeposit={() => setDepositModalOpen(true)}
         onOpenAdmin={() => setAdminModalOpen(true)}
@@ -483,16 +492,20 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
             </div>
             <h2 className="text-lg font-bold">No Markets Initialized Yet</h2>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              The database returned zero perpetual markets. Create a market with weighted Binance and Backpack spot feeds via Market Control to start trading.
+              {isAdmin
+                ? 'The database returned zero perpetual markets. Create a market with weighted Binance and Backpack spot feeds via Market Control to start trading.'
+                : 'No perpetual markets are available yet. Please check back once an administrator initializes a market.'}
             </p>
             <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setAdminModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white cursor-pointer"
-              >
-                Open Market Control
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setAdminModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Open Market Control
+                </button>
+              )}
               {onNavigate && (
                 <button
                   type="button"
@@ -572,14 +585,16 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
         onOpenAuth={() => setAuthModalOpen(true)}
       />
 
-      <AdminModal
-        isOpen={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-        onMarketMutated={() => {
-          void loadMarkets();
-          void loadRiskAndPositions();
-        }}
-      />
+      {isAdmin && (
+        <AdminModal
+          isOpen={adminModalOpen}
+          onClose={() => setAdminModalOpen(false)}
+          onMarketMutated={() => {
+            void loadMarkets();
+            void loadRiskAndPositions();
+          }}
+        />
+      )}
     </div>
   );
 };

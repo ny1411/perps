@@ -7,6 +7,7 @@ import { AccountOverviewBanner } from './AccountOverviewBanner';
 import { AuthModal } from '../AuthModal';
 import { OnrampModal } from '../OnrampModal';
 import { AdminModal } from '../AdminModal';
+import { useAdminAccess } from '../../hooks/useAdminAccess';
 import {
   computeHyperliquidRisk,
   formatFundingCountdown,
@@ -70,6 +71,13 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const [isWsConnected, setIsWsConnected] = useState(false);
   const [closingPosId, setClosingPosId] = useState<string | null>(null);
   const [riskError, setRiskError] = useState<string | null>(null);
+  const { isAdmin } = useAdminAccess(token);
+
+  useEffect(() => {
+    if (!isAdmin && adminOpen) {
+      setAdminOpen(false);
+    }
+  }, [isAdmin, adminOpen]);
 
   const clientRef = useRef<MarketDataClient | null>(null);
   const accountRevision = useRef(0);
@@ -332,6 +340,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
         }}
         onNavigateToProfile={() => go('/profile')}
         onOpenAdmin={() => setAdminOpen(true)}
+        isAdmin={isAdmin}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
       />
@@ -344,6 +353,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
           username={username}
           balance={balance}
           isWsConnected={isWsConnected}
+          isAdmin={isAdmin}
           onOpenSignIn={() => setAuthOpen(true)}
           onOpenSignUp={() => setAuthOpen(true)}
           onOpenDeposit={() => setDepositOpen(true)}
@@ -368,6 +378,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   lockedMargin={lockedMargin}
                   unrealizedPnl={unrealizedPnl}
                   openPositionsCount={positions.length}
+                  isAdmin={isAdmin}
                   onOpenDeposit={() => setDepositOpen(true)}
                   onOpenAdmin={() => setAdminOpen(true)}
                   onOpenProfile={() => go('/profile')}
@@ -537,7 +548,8 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                     <MarketsTable
                       markets={markets}
                       onSelectMarket={(m) => handleSelectMarket(m)}
-                      onOpenAdmin={() => setAdminOpen(true)}
+                      onOpenAdmin={isAdmin ? () => setAdminOpen(true) : undefined}
+                      isAdmin={isAdmin}
                     />
                   </div>
                 </>
@@ -554,7 +566,8 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   <MarketsTable
                     markets={markets}
                     onSelectMarket={(m) => handleSelectMarket(m)}
-                    onOpenAdmin={() => setAdminOpen(true)}
+                    onOpenAdmin={isAdmin ? () => setAdminOpen(true) : undefined}
+                    isAdmin={isAdmin}
                   />
                 </div>
               )}
@@ -819,11 +832,13 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
         }}
       />
 
-      <AdminModal
-        isOpen={adminOpen}
-        onClose={() => setAdminOpen(false)}
-        onMarketMutated={() => void fetchDashboardData()}
-      />
+      {isAdmin && (
+        <AdminModal
+          isOpen={adminOpen}
+          onClose={() => setAdminOpen(false)}
+          onMarketMutated={() => void fetchDashboardData()}
+        />
+      )}
     </div>
   );
 };

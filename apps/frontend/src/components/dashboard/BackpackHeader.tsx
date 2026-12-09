@@ -17,6 +17,7 @@ interface BackpackHeaderProps {
   username: string | null;
   balance?: number;
   isWsConnected?: boolean;
+  isAdmin?: boolean;
   onOpenSignIn: () => void;
   onOpenSignUp: () => void;
   onOpenDeposit: () => void;
@@ -33,6 +34,7 @@ export const BackpackHeader: React.FC<BackpackHeaderProps> = ({
   username,
   balance = 0,
   isWsConnected = false,
+  isAdmin = false,
   onOpenSignIn,
   onOpenSignUp,
   onOpenDeposit,
@@ -228,14 +230,16 @@ export const BackpackHeader: React.FC<BackpackHeaderProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="h-8 px-3 rounded-full bg-white/10 text-white hover:bg-white/15 border border-white/15 text-xs font-medium items-center gap-1.5 transition-all hidden md:flex cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Admin</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="h-8 px-3 rounded-full bg-white/10 text-white hover:bg-white/15 border border-white/15 text-xs font-medium items-center gap-1.5 transition-all hidden md:flex cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Admin</span>
+              </button>
+            )}
 
             <div className="flex items-center gap-2 pl-2 border-l border-white/10">
               <button

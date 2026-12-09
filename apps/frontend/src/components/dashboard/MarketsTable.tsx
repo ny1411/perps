@@ -7,12 +7,14 @@ interface MarketsTableProps {
   markets: MarketInfo[];
   onSelectMarket: (market: MarketInfo) => void;
   onOpenAdmin?: () => void;
+  isAdmin?: boolean;
 }
 
 export const MarketsTable: React.FC<MarketsTableProps> = ({
   markets,
   onSelectMarket,
   onOpenAdmin,
+  isAdmin = false,
 }) => {
   const [filterTab, setFilterTab] = useState<'all' | 'healthy' | 'favorites'>('all');
   const [search, setSearch] = useState('');
@@ -117,9 +119,11 @@ export const MarketsTable: React.FC<MarketsTableProps> = ({
             <ShieldAlert className="w-8 h-8 text-purple-400 opacity-80" />
             <div className="text-sm font-semibold text-white">No Markets Configured Yet</div>
             <p className="text-xs text-[#8e8e8e] max-w-md">
-              Create your first market with paired Binance/Backpack spot oracle feeds via Market Control.
+              {isAdmin && onOpenAdmin
+                ? 'Create your first market with paired Binance/Backpack spot oracle feeds via Market Control.'
+                : 'No perpetual markets are available yet.'}
             </p>
-            {onOpenAdmin && (
+            {isAdmin && onOpenAdmin && (
               <button
                 type="button"
                 onClick={onOpenAdmin}

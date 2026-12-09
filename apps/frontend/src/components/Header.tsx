@@ -18,6 +18,7 @@ interface HeaderProps {
   availableMarkets: MarketInfo[];
   onSelectMarket: (market: MarketInfo) => void;
   userSession: UserSession;
+  isAdmin?: boolean;
   onOpenAuth: () => void;
   onOpenDeposit: () => void;
   onOpenAdmin: () => void;
@@ -34,6 +35,7 @@ export const Header: React.FC<HeaderProps> = ({
   availableMarkets,
   onSelectMarket,
   userSession,
+  isAdmin = false,
   onOpenAuth,
   onOpenDeposit,
   onOpenAdmin,
@@ -94,7 +96,9 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
               {availableMarkets.length === 0 ? (
                 <div className="px-3 py-3 text-xs text-zinc-400">
-                  No markets configured yet. Create one in Admin.
+                  {isAdmin
+                    ? 'No markets configured yet. Create one in Admin.'
+                    : 'No markets configured yet.'}
                 </div>
               ) : (
                 availableMarkets.map((m) => (
@@ -213,15 +217,17 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onOpenAdmin}
-          className="flex items-center gap-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/20 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer"
-          title="Admin & Engine Routes (/admin)"
-        >
-          <ShieldAlert className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Admin</span>
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            className="flex items-center gap-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/20 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer"
+            title="Admin & Engine Routes (/admin)"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Admin</span>
+          </button>
+        )}
 
         <div
           className="flex items-center gap-1.5 text-[11px] font-mono px-2 py-1 rounded-md bg-white/5 border border-white/5"
