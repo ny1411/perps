@@ -1,4 +1,3 @@
-import { respondIfOperationPending } from '../infrastructure/redis/engineQueue/operationPending';
 import { Router, type Request, type Response } from 'express';
 import { authMiddleware } from '../middleware/authMiddleware';
 import { sendToEngineQueue } from '../infrastructure/redis/engineQueue/sendToEngineQueue';
@@ -47,7 +46,6 @@ async function handleGetOpenPositions(
 			positions: queueLoopbackResponse.positions,
 		});
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		return res.status(500).json({
 			status: 'error',
 			message: 'Engine unavailable',

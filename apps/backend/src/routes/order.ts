@@ -1,5 +1,4 @@
 import { operationResponse } from '../utils/operationResponse';
-import { respondIfOperationPending } from '../infrastructure/redis/engineQueue/operationPending';
 import { Router } from 'express';
 import { prisma } from 'db';
 import type { CreateOrderCommand } from 'commons';
@@ -104,7 +103,6 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			.status(200)
 			.json(operationResponse(createOrderCommand, queueLoopbackResponse));
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
@@ -131,7 +129,6 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 			});
 		}
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
@@ -177,7 +174,6 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 			message: 'Order deleted successfully',
 		});
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		return res.status(500).json({
 			status: 'error',
 			message: 'Engine unavailable',
