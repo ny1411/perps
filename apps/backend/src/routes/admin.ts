@@ -1,4 +1,3 @@
-import { respondIfOperationPending } from '../infrastructure/redis/engineQueue/operationPending';
 import { validateMarketFeeds, type MarketFeedConfig } from 'commons';
 import { prisma } from 'db';
 import { Router } from 'express';
@@ -103,7 +102,6 @@ adminRoute.post('/market', async (req, res) => {
 					});
 			}
 		} catch (e) {
-			if (respondIfOperationPending(res, e)) return;
 			return res.status(503).json({
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
@@ -117,7 +115,6 @@ adminRoute.post('/market', async (req, res) => {
 			marketId,
 		});
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
@@ -165,7 +162,6 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 				});
 			}
 		} catch (e) {
-			if (respondIfOperationPending(res, e)) return;
 			return res.status(503).json({
 				status: 'error',
 				message: 'Error while creating market',
@@ -179,7 +175,6 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 			marketId: market.id,
 		});
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
@@ -238,7 +233,6 @@ adminRoute.post('/markets/launch', async (req, res) => {
 					});
 			}
 		} catch (e) {
-			if (respondIfOperationPending(res, e)) return;
 			return res.status(503).json({
 				status: 'error',
 				message: 'Initialization unconfirmed. Retry using the below market ID',
@@ -269,7 +263,6 @@ adminRoute.post('/markets/launch', async (req, res) => {
 						});
 					}
 				} catch (e) {
-					if (respondIfOperationPending(res, e)) return;
 					return res.status(503).json({
 						status: 'error',
 						message:
@@ -278,7 +271,6 @@ adminRoute.post('/markets/launch', async (req, res) => {
 				}
 			}
 		} catch (e) {
-			if (respondIfOperationPending(res, e)) return;
 			const { code, message } = getPrismaErrorDetails(e);
 			return res.status(code!).json({
 				status: 'error',
@@ -291,7 +283,6 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			message: 'Market initialized. Orderbook is now open to accept new orders',
 		});
 	} catch (e) {
-		if (respondIfOperationPending(res, e)) return;
 		const { code, message } = getPrismaErrorDetails(e);
 		return res.status(code!).json({
 			status: 'error',
