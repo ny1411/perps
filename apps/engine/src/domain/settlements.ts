@@ -31,7 +31,6 @@ type SettleParticipantInput = {
 	reservedOrderFee: Money;
 	feeRate: Money;
 	timestampMs: number;
-	isReplay?: boolean;
 };
 
 export function settleParticipantFills({
@@ -46,7 +45,6 @@ export function settleParticipantFills({
 	reservedOrderFee,
 	feeRate,
 	timestampMs,
-	isReplay,
 }: SettleParticipantInput): { realizedPnl: Money; fee: Money } {
 	const balance = balances.get(userId);
 	if (!balance) throw new Error(`Missing balance for ${userId}`);
@@ -186,7 +184,6 @@ export function settleParticipantFills({
 export function settleFills(
 	orderbook: Orderbook,
 	fills: MatchFill[],
-	options?: { isReplay?: boolean },
 ) {
 	if (fills.length === 0)
 		return { balanceUpdates: {} as Record<string, string> };
@@ -217,7 +214,6 @@ export function settleFills(
 			reservedOrderFee: new Money(fill.makerReservedFee ?? '0'),
 			feeRate: makerFeesInfo.makerFeeRate,
 			timestampMs: fillTimestamp,
-			isReplay: options?.isReplay,
 		});
 		const takerResult = settleParticipantFills({
 			userId: fill.takerId,
@@ -231,7 +227,6 @@ export function settleFills(
 			reservedOrderFee: new Money(fill.takerReservedFee ?? '0'),
 			feeRate: takerFeesInfo.takerFeeRate,
 			timestampMs: fillTimestamp,
-			isReplay: options?.isReplay,
 		});
 
 		recordCollectedTradingFee(fill.marketId, 'maker', makerResult.fee);

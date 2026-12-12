@@ -10,10 +10,7 @@ type cancelOrderMessage = Extract<ToEngine, { messageType: 'cancel_order' }> & {
 	loopbackId: string;
 };
 
-export async function handleCancelOrder(
-	message: cancelOrderMessage,
-	options?: { isReplay?: boolean },
-) {
+export async function handleCancelOrder(message: cancelOrderMessage) {
 	const marketId = message.marketId;
 	const orderId = message.orderId;
 	const userId = message.userId;
@@ -21,9 +18,7 @@ export async function handleCancelOrder(
 	// find the orderbook from a specific market
 	const orderbook = orderbooks.find((book) => book.marketId === marketId);
 	if (!orderbook) {
-		if (!options?.isReplay) {
-			await rejectOrder('Market not found in engine', message.loopbackId);
-		}
+		await rejectOrder('Market not found in engine', message.loopbackId);
 		return;
 	}
 
@@ -45,12 +40,11 @@ export async function handleCancelOrder(
 				});
 
 				inconsistentBalance = true;
-				if (!options?.isReplay) {
-					await rejectOrder(
-						'Account state inconsistent; cancellation requires review',
-						message.loopbackId,
-					);
-				}
+				await rejectOrder(
+					'Account state inconsistent; cancellation requires review',
+					message.loopbackId,
+				);
+
 				return false;
 			}
 
@@ -75,9 +69,7 @@ export async function handleCancelOrder(
 				.toFixed();
 			if (offer.openOrders.length === 0) offers.delete(price);
 
-			balance.locked = new Money(balance.locked)
-				.minus(totalReleased)
-				.toFixed();
+			balance.locked = new Money(balance.locked).minus(totalReleased).toFixed();
 
 			balance.available = new Money(balance.available)
 				.plus(totalReleased)
@@ -93,13 +85,11 @@ export async function handleCancelOrder(
 		(await removeOrder(orderbook.bids)) || (await removeOrder(orderbook.asks));
 
 	if (!orderFound) {
-		if (!options?.isReplay && !inconsistentBalance) {
+		if (!inconsistentBalance) {
 			await rejectOrder('Order not found', message.loopbackId);
 		}
 		return;
 	}
-
-	if (options?.isReplay) return;
 
 	await publisher.xAdd('to-backend', '*', {
 		loopbackId: message.loopbackId,

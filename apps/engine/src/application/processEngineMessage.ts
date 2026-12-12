@@ -11,36 +11,35 @@ import { handleMarketUpdate } from './commands/marketUpdate';
 
 export async function processEngineMessage(
 	message: ToEngine & { loopbackId: string },
-	options?: { isReplay?: boolean },
 ) {
 	console.log('inside process engine');
 
 	switch (message.messageType) {
 		case 'create_market':
-			return handleCreateMarket(message, options);
+			return handleCreateMarket(message);
 
 		case 'onramp':
-			return handleOnramp(message, options);
+			return handleOnramp(message);
 
 		case 'create_order':
-			return handleCreateOrder(message, options);
+			return handleCreateOrder(message);
 
 		case 'cancel_order':
-			return handleCancelOrder(message, options);
+			return handleCancelOrder(message);
 
 		case 'market_update':
-			return handleMarketUpdate(message, options);
+			return handleMarketUpdate(message);
 
 		case 'get_positions':
-			return handleGetPositions(message, options);
+			return handleGetPositions(message);
 
 		case 'get_account':
-			return handleGetAccount(message, options);
+			return handleGetAccount(message);
 
 		case 'get_insurance_fund':
-			return handleGetInsuranceFund(message, options);
+			return handleGetInsuranceFund(message);
 
 		case 'get_liquidations':
-			return handleGetLiquidations(message, options);
+			return handleGetLiquidations(message);
 	}
 }

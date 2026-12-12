@@ -59,7 +59,6 @@ export function applyMarketIndexUpdate(
 	updatedAtIso: string,
 	options?: {
 		fundingRate?: string;
-		isReplay?: boolean;
 		nowMs?: number;
 	},
 ): {
@@ -94,14 +93,18 @@ export function applyMarketIndexUpdate(
 	const prevUpdatedAt = orderbook.lastIndexUpdatedAt;
 	const prevPeriodIndex =
 		orderbook.lastFundingPeriodIndex ??
-		(prevUpdatedAt !== null ? Math.floor(prevUpdatedAt / fundingPeriodMs) : null);
+		(prevUpdatedAt !== null
+			? Math.floor(prevUpdatedAt / fundingPeriodMs)
+			: null);
 
 	let shouldSettleBoundary = false;
 	let fundingSkipped = false;
 
 	if (prevPeriodIndex !== null && currentPeriodIndex > prevPeriodIndex) {
 		const gapMs =
-			prevUpdatedAt !== null ? tickMs - prevUpdatedAt : Number.POSITIVE_INFINITY;
+			prevUpdatedAt !== null
+				? tickMs - prevUpdatedAt
+				: Number.POSITIVE_INFINITY;
 		const crossedSingleBoundary = currentPeriodIndex === prevPeriodIndex + 1;
 		const isWithinGapLimit =
 			crossedSingleBoundary && gapMs >= 0 && gapMs <= ORACLE_STALE_MS;
@@ -122,16 +125,15 @@ export function applyMarketIndexUpdate(
 	}
 
 	const fundingRate = new Money(orderbook.fundingRate || '0');
-	const elapsedInPeriod = ((tickMs % fundingPeriodMs) + fundingPeriodMs) % fundingPeriodMs;
+	const elapsedInPeriod =
+		((tickMs % fundingPeriodMs) + fundingPeriodMs) % fundingPeriodMs;
 	const remainingMs =
 		elapsedInPeriod === 0 ? 0 : fundingPeriodMs - elapsedInPeriod;
 	const timeUntilNextFundingHours = new Money(remainingMs).div(MS_PER_HOUR);
 
 	const price1 = priceIndex.times(
 		new Money(1).plus(
-			fundingRate
-				.times(timeUntilNextFundingHours)
-				.div(fundingPeriodHours),
+			fundingRate.times(timeUntilNextFundingHours).div(fundingPeriodHours),
 		),
 	);
 
@@ -196,14 +198,10 @@ export function applyMarketIndexUpdate(
 		recordPremiumObservation(orderbook, premiumIndex);
 	}
 
-	if (options?.isReplay !== true) {
-		orderbook.lastLiveReceiptMs = options?.nowMs ?? Date.now();
-	}
+	orderbook.lastLiveReceiptMs = options?.nowMs ?? Date.now();
 
 	const fundingSettled = shouldSettleBoundary
-		? settleMarketFunding(orderbook, fundingRate, markPrice, tickMs, {
-				isReplay: options?.isReplay,
-			})
+		? settleMarketFunding(orderbook, fundingRate, markPrice, tickMs)
 		: null;
 
 	return {
@@ -223,12 +221,10 @@ export function applyMarketIndexUpdate(
  * freeze new order execution across all markets to protect against bad bounds/liquidations.
  */
 export function getEngineFreezeReason(options?: {
-	isReplay?: boolean;
 	nowMs?: number;
 }): string | null {
 	if (orderbooks.length === 0) return null;
 	const nowMs = options?.nowMs ?? Date.now();
-	const isReplay = options?.isReplay === true;
 
 	for (const book of orderbooks) {
 		if (
@@ -239,11 +235,9 @@ export function getEngineFreezeReason(options?: {
 			return `Engine frozen: market ${book.symbol} has no active external price feed`;
 		}
 
-		if (!isReplay) {
-			const referenceMs = book.lastLiveReceiptMs ?? book.lastIndexUpdatedAt;
-			if (referenceMs !== null && nowMs - referenceMs > ORACLE_STALE_MS) {
-				return `Engine frozen: market ${book.symbol} external price feed is stale (>60s)`;
-			}
+		const referenceMs = book.lastLiveReceiptMs ?? book.lastIndexUpdatedAt;
+		if (referenceMs !== null && nowMs - referenceMs > ORACLE_STALE_MS) {
+			return `Engine frozen: market ${book.symbol} external price feed is stale (>60s)`;
 		}
 	}
 

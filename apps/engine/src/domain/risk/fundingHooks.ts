@@ -19,7 +19,6 @@ export type LiquidationRequest = {
 	remainingMargin: Money;
 	reason: 'funding_shortfall' | 'margin_exhausted';
 	timestampMs: number;
-	isReplay?: boolean;
 };
 
 export type LiquidationResult = {
@@ -33,7 +32,6 @@ export type InsuranceFundCoverageRequest = {
 	userId: string;
 	shortfall: Money;
 	timestampMs: number;
-	isReplay?: boolean;
 };
 
 export type InsuranceFundCoverageResult = {
@@ -80,7 +78,6 @@ export function requestPositionLiquidation(
 		request.markPrice,
 		request.reason,
 		request.timestampMs,
-		{ isReplay: request.isReplay },
 	);
 
 	return {

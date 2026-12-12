@@ -14,7 +14,6 @@ type CreateMarketMessage = Extract<
 
 export async function handleCreateMarket(
 	message: CreateMarketMessage,
-	options?: { isReplay?: boolean },
 ) {
 	console.log('Creating new market');
 	const existing = orderbooks.find(
@@ -51,8 +50,6 @@ export async function handleCreateMarket(
 		existing.feeds = feeds;
 	}
 	console.log('Created new market');
-
-	if (options?.isReplay) return;
 
 	await publisher.xAdd('to-backend', '*', {
 		status: 'accepted',

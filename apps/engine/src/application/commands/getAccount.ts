@@ -5,9 +5,7 @@ import { publisher } from '../../infrastructure/redis/client';
 
 export async function handleGetAccount(
 	message: Extract<ToEngine, { messageType: 'get_account' }> & { loopbackId: string },
-	options?: { isReplay?: boolean },
 ) {
-	if (options?.isReplay) return;
 	const balance = balances.get(message.userId);
 	await publisher.xAdd('to-backend', '*', {
 		loopbackId: message.loopbackId,

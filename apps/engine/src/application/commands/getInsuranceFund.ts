@@ -11,9 +11,7 @@ type GetInsuranceFundMessage = Extract<
 
 export async function handleGetInsuranceFund(
 	message: GetInsuranceFundMessage,
-	options?: { isReplay?: boolean },
 ) {
-	if (options?.isReplay) return;
 
 	await publisher.xAdd('to-backend', '*', {
 		loopbackId: message.loopbackId,

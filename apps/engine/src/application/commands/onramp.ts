@@ -8,11 +8,7 @@ type OnrampMessage = Extract<ToEngine, { messageType: 'onramp' }> & {
 	loopbackId: string;
 };
 
-export async function handleOnramp(
-	message: OnrampMessage,
-	options?: { isReplay?: boolean },
-) {
-
+export async function handleOnramp(message: OnrampMessage) {
 	const existingBalance = balances.get(message.userId);
 	let targetBalance = existingBalance;
 
@@ -23,13 +19,12 @@ export async function handleOnramp(
 				!/^\d+(\.\d+)?$/.test(message.depositAmount) ||
 				!new Money(message.depositAmount).gt(0)
 			) {
-				if (!options?.isReplay) {
-					await publisher.xAdd('to-backend', '*', {
-						loopbackId: message.loopbackId,
-						status: 'rejected',
-						message: 'Invalid deposit amount',
-					});
-				}
+				await publisher.xAdd('to-backend', '*', {
+					loopbackId: message.loopbackId,
+					status: 'rejected',
+					message: 'Invalid deposit amount',
+				});
+
 				return;
 			}
 
@@ -46,8 +41,6 @@ export async function handleOnramp(
 		};
 		balances.set(message.userId, targetBalance);
 	}
-
-	if (options?.isReplay) return;
 
 	const totalBalance = new Money(targetBalance!.available)
 		.plus(targetBalance!.locked)

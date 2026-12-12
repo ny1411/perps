@@ -16,10 +16,7 @@ type UpdateMarket = Extract<ToEngine, { messageType: 'market_update' }> & {
 	loopbackId?: string;
 };
 
-export async function handleMarketUpdate(
-	message: UpdateMarket,
-	options?: { isReplay?: boolean },
-) {
+export async function handleMarketUpdate(message: UpdateMarket) {
 	const existing = orderbooks.find(
 		(book) => book.marketId === message.marketId,
 	);
@@ -49,7 +46,6 @@ export async function handleMarketUpdate(
 		message.updatedAt,
 		{
 			fundingRate: message.fundingRate,
-			isReplay: options?.isReplay,
 		},
 	);
 
@@ -58,9 +54,7 @@ export async function handleMarketUpdate(
 		? parsedTs
 		: (existing.lastIndexUpdatedAt ?? Date.now());
 
-	const riskResult = runMarketRiskEngine(existing, result.markPrice, tickMs, {
-		isReplay: options?.isReplay,
-	});
+	const riskResult = runMarketRiskEngine(existing, result.markPrice, tickMs);
 
 	const touchedUsers = new Set<string>(riskResult.touchedUsers);
 	if (result.fundingSettled) {
@@ -77,27 +71,25 @@ export async function handleMarketUpdate(
 		balanceUpdates[userId] = new Money(b.available).plus(b.locked).toFixed();
 	}
 
-	if (options?.isReplay !== true) {
-		if (result.fundingSettled) {
-			console.log('Funding boundary settled', result.fundingSettled);
-		} else if (result.fundingSkipped) {
-			console.warn('Skipped missed funding settlement due to oracle gap > 60s', {
-				marketId: existing.marketId,
-				symbol: existing.symbol,
-				updatedAt: message.updatedAt,
-			});
-		}
+	if (result.fundingSettled) {
+		console.log('Funding boundary settled', result.fundingSettled);
+	} else if (result.fundingSkipped) {
+		console.warn('Skipped missed funding settlement due to oracle gap > 60s', {
+			marketId: existing.marketId,
+			symbol: existing.symbol,
+			updatedAt: message.updatedAt,
+		});
+	}
 
-		if (riskResult.bookFills.length > 0) {
-			await publishTradeFills(riskResult.bookFills);
-		}
+	if (riskResult.bookFills.length > 0) {
+		await publishTradeFills(riskResult.bookFills);
+	}
 
-		if (Object.keys(balanceUpdates).length > 0) {
-			await publisher.xAdd('to-backend', '*', {
-				loopbackId: message.loopbackId ?? '',
-				status: 'accepted',
-				balanceUpdates: JSON.stringify(balanceUpdates),
-			});
-		}
+	if (Object.keys(balanceUpdates).length > 0) {
+		await publisher.xAdd('to-backend', '*', {
+			loopbackId: message.loopbackId ?? '',
+			status: 'accepted',
+			balanceUpdates: JSON.stringify(balanceUpdates),
+		});
 	}
 }

@@ -1,7 +1,4 @@
-import type {
-	AdlMatchRecord,
-	LiquidationRecord,
-} from 'commons';
+import type { AdlMatchRecord, LiquidationRecord } from 'commons';
 import { Money } from '../../utils/money';
 import {
 	getFeeConfig,
@@ -10,10 +7,7 @@ import {
 	recordCollectedTradingFee,
 	recordUserTradeVolume,
 } from '../fees';
-import {
-	applyMatchFill,
-	getSortedPrices,
-} from '../matching/bookHelpers';
+import { applyMatchFill, getSortedPrices } from '../matching/bookHelpers';
 import type {
 	Bid,
 	MatchFill,
@@ -63,7 +57,9 @@ export type LiquidationRunResult = {
 	touchedUsers: Set<string>;
 };
 
-export function getMarketMaxLeverage(orderbook?: Pick<Orderbook, 'maxLeverage'>): number {
+export function getMarketMaxLeverage(
+	orderbook?: Pick<Orderbook, 'maxLeverage'>,
+): number {
 	return orderbook?.maxLeverage ?? DEFAULT_MAX_LEVERAGE;
 }
 
@@ -85,7 +81,8 @@ export function computeBankruptcyPrice(
 	margin: Money | string,
 ): Money {
 	const sideNum = side === 'long' ? 1 : -1;
-	const entry = entryPrice instanceof Money ? entryPrice : new Money(entryPrice);
+	const entry =
+		entryPrice instanceof Money ? entryPrice : new Money(entryPrice);
 	const qtyMoney = qty instanceof Money ? qty : new Money(qty);
 	const marginMoney = margin instanceof Money ? margin : new Money(margin);
 	if (!qtyMoney.gt(0)) return new Money(0);
@@ -124,10 +121,9 @@ export function calculatePositionRiskMetrics(
 	const marginAvailable = accountValue.minus(maintenanceMargin);
 
 	const denom = qty.times(new Money(1).minus(l.times(sideNum)));
-	const rawLiqPrice =
-		denom.gt(0)
-			? markPrice.minus(marginAvailable.times(sideNum).div(denom))
-			: new Money(0);
+	const rawLiqPrice = denom.gt(0)
+		? markPrice.minus(marginAvailable.times(sideNum).div(denom))
+		: new Money(0);
 	const roundedLiqPrice =
 		position.side === 'long'
 			? rawLiqPrice.toDecimalPlaces(20, Money.ROUND_FLOOR)
@@ -290,7 +286,6 @@ function settleBookMakerForFill(
 	orderbook: Orderbook,
 	fill: MatchFill,
 	timestampMs: number,
-	isReplay?: boolean,
 ): void {
 	const price = new Money(fill.price);
 	const qty = new Money(fill.qty);
@@ -309,7 +304,6 @@ function settleBookMakerForFill(
 		reservedOrderFee: new Money(fill.makerReservedFee ?? '0'),
 		feeRate: makerFeesInfo.makerFeeRate,
 		timestampMs,
-		isReplay,
 	});
 
 	recordCollectedTradingFee(fill.marketId, 'maker', makerResult.fee);
@@ -424,7 +418,6 @@ function transferToInsuranceVault(
 export function unwindVaultPositionOnBook(
 	orderbook: Orderbook,
 	timestampMs: number,
-	options?: { isReplay?: boolean },
 ): {
 	bookFills: MatchFill[];
 	touchedUsers: Set<string>;
@@ -526,7 +519,7 @@ export function unwindVaultPositionOnBook(
 		});
 		fill.timestamp = timestampMs;
 
-		settleBookMakerForFill(orderbook, fill, timestampMs, options?.isReplay);
+		settleBookMakerForFill(orderbook, fill, timestampMs);
 		fill.takerFee = '0';
 		fill.takerRealizedPnl = closePnl.toFixed();
 		pushFillHistory(orderbook, fill);
@@ -551,13 +544,12 @@ function checkVaultPositionRisk(
 	orderbook: Orderbook,
 	markPrice: Money,
 	timestampMs: number,
-	options?: { isReplay?: boolean },
 ): {
 	bookFills: MatchFill[];
 	liquidationRecord: LiquidationRecord | null;
 	touchedUsers: Set<string>;
 } {
-	const unwind = unwindVaultPositionOnBook(orderbook, timestampMs, options);
+	const unwind = unwindVaultPositionOnBook(orderbook, timestampMs);
 	const touchedUsers = new Set<string>(unwind.touchedUsers);
 
 	const vaultKey = getPositionKey(INSURANCE_FUND_USER_ID, orderbook.marketId);
@@ -622,7 +614,9 @@ function checkVaultPositionRisk(
 	if (adlResult.remainingQty.isZero()) {
 		positions.delete(vaultKey);
 	} else {
-		const remainingMargin = adjustedMargin.times(adlResult.remainingQty).div(qty);
+		const remainingMargin = adjustedMargin
+			.times(adlResult.remainingQty)
+			.div(qty);
 		vaultPos.qty = adlResult.remainingQty.toFixed();
 		vaultPos.margin = remainingMargin.toFixed();
 	}
@@ -666,7 +660,6 @@ export function liquidatePosition(
 	markPrice: Money,
 	reason: LiquidationRecord['reason'],
 	timestampMs: number,
-	options?: { isReplay?: boolean },
 ): {
 	record: LiquidationRecord | null;
 	bookFills: MatchFill[];
@@ -678,7 +671,11 @@ export function liquidatePosition(
 		return { record: null, bookFills: [], touchedUsers: new Set() };
 	}
 
-	const initialMetrics = calculatePositionRiskMetrics(livePos, markPrice, orderbook);
+	const initialMetrics = calculatePositionRiskMetrics(
+		livePos,
+		markPrice,
+		orderbook,
+	);
 	const shouldTriggerFromFunding =
 		reason === 'funding_shortfall' || reason === 'margin_exhausted';
 	if (!initialMetrics.isLiquidatable && !shouldTriggerFromFunding) {
@@ -777,7 +774,7 @@ export function liquidatePosition(
 		});
 		fill.timestamp = timestampMs;
 
-		settleBookMakerForFill(orderbook, fill, timestampMs, options?.isReplay);
+		settleBookMakerForFill(orderbook, fill, timestampMs);
 		recordCollectedLiquidationFee(orderbook.marketId, collectedLiqFee);
 
 		if (userBalance) {
@@ -935,11 +932,7 @@ export function liquidatePosition(
 			}
 
 			if (backstopQty.gt(0)) {
-				const vaultUnwind = unwindVaultPositionOnBook(
-					orderbook,
-					timestampMs,
-					options,
-				);
+				const vaultUnwind = unwindVaultPositionOnBook(orderbook, timestampMs);
 				bookFills.push(...vaultUnwind.bookFills);
 				for (const uid of vaultUnwind.touchedUsers) {
 					touchedUsers.add(uid);
@@ -948,11 +941,7 @@ export function liquidatePosition(
 		}
 	}
 
-	if (
-		!bookFilledQty.gt(0) &&
-		!backstopQty.gt(0) &&
-		!adlQty.gt(0)
-	) {
+	if (!bookFilledQty.gt(0) && !backstopQty.gt(0) && !adlQty.gt(0)) {
 		return { record: null, bookFills, touchedUsers };
 	}
 
@@ -993,7 +982,6 @@ export function runMarketRiskEngine(
 	markPrice: Money,
 	timestampMs: number,
 	options?: {
-		isReplay?: boolean;
 		reason?: LiquidationRecord['reason'];
 	},
 ): LiquidationRunResult {
@@ -1009,12 +997,7 @@ export function runMarketRiskEngine(
 	const bookFills: MatchFill[] = [];
 	const touchedUsers = new Set<string>();
 
-	const vaultRisk = checkVaultPositionRisk(
-		orderbook,
-		markPrice,
-		timestampMs,
-		options,
-	);
+	const vaultRisk = checkVaultPositionRisk(orderbook, markPrice, timestampMs);
 	bookFills.push(...vaultRisk.bookFills);
 	if (vaultRisk.liquidationRecord) {
 		liquidationRecords.push(vaultRisk.liquidationRecord);
@@ -1064,7 +1047,6 @@ export function runMarketRiskEngine(
 			markPrice,
 			options?.reason ?? 'mark_price',
 			timestampMs,
-			options,
 		);
 		if (res.record) {
 			liquidationRecords.push(res.record);
@@ -1081,7 +1063,6 @@ export function runMarketRiskEngine(
 			orderbook,
 			markPrice,
 			timestampMs,
-			options,
 		);
 		bookFills.push(...postVaultRisk.bookFills);
 		if (postVaultRisk.liquidationRecord) {

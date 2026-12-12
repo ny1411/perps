@@ -214,7 +214,6 @@ export function settleMarketFunding(
 	fundingRate: Money,
 	markPrice: Money,
 	timestampMs: number,
-	options?: { isReplay?: boolean },
 ): FundingSettlementResult {
 	const marketPositions: Position[] = [];
 	for (const position of positions.values()) {
@@ -309,7 +308,6 @@ export function settleMarketFunding(
 				remainingMargin: new Money(position.margin),
 				reason: 'funding_shortfall',
 				timestampMs,
-				isReplay: options?.isReplay,
 			});
 			const coverage = requestInsuranceFundCoverage({
 				marketId: orderbook.marketId,
@@ -317,7 +315,6 @@ export function settleMarketFunding(
 				userId: position.userId,
 				shortfall: owed,
 				timestampMs,
-				isReplay: options?.isReplay,
 			});
 			totalInsuranceCovered = totalInsuranceCovered.plus(
 				coverage.coveredAmount,
@@ -363,7 +360,6 @@ export function settleMarketFunding(
 					? 'funding_shortfall'
 					: 'margin_exhausted',
 				timestampMs,
-				isReplay: options?.isReplay,
 			});
 
 			if (remainingOwed.gt(0)) {
@@ -374,7 +370,6 @@ export function settleMarketFunding(
 					userId: position.userId,
 					shortfall: remainingOwed,
 					timestampMs,
-					isReplay: options?.isReplay,
 				});
 				totalInsuranceCovered = totalInsuranceCovered.plus(
 					coverage.coveredAmount,

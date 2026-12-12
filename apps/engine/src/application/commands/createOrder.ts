@@ -1,5 +1,4 @@
 import type { ToEngine } from 'commons';
-
 import { Money } from '../../utils/money';
 import { rejectOrder } from '../../utils/rejectOrder';
 import type { MatchFill, OpenOrder, Orderbook } from '../../domain/order.types';
@@ -8,8 +7,6 @@ import {
 	balances,
 	orderbooks,
 } from '../../domain/orderbook';
-import { publisher } from '../../infrastructure/redis/client';
-import { publishTradeFills } from '../../infrastructure/redis/clientWebSocketsPublisher';
 import { settleFills } from '../../domain/settlements';
 import { getUserFeeRates } from '../../domain/fees';
 import { getLimitOrderReservePlan } from '../../domain/matching/marginPlanning';
@@ -21,6 +18,8 @@ import {
 	resolveEffectiveMarkPrice,
 } from '../../domain/pricing/markPrice';
 import { runMarketRiskEngine } from '../../domain/risk/liquidation';
+import { publishTradeFills } from '../../infrastructure/redis/clientWebSocketsPublisher';
+import { publisher } from '../../infrastructure/redis/client';
 
 type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
 	loopbackId: string;
@@ -30,7 +29,6 @@ function runPostFillRiskChecks(
 	orderbook: Orderbook,
 	fills: MatchFill[],
 	balanceUpdates: Record<string, string>,
-	isReplay: boolean,
 ): MatchFill[] {
 	if (fills.length === 0) return fills;
 	const markPrice = resolveEffectiveMarkPrice(orderbook);
@@ -38,7 +36,6 @@ function runPostFillRiskChecks(
 
 	const tickMs = fills[fills.length - 1]!.timestamp;
 	const riskResult = runMarketRiskEngine(orderbook, markPrice, tickMs, {
-		isReplay,
 		reason: 'order_fill',
 	});
 
@@ -54,13 +51,9 @@ function runPostFillRiskChecks(
 		: fills;
 }
 
-export async function handleCreateOrder(
-	message: createOrderMessage,
-	options?: { isReplay?: boolean },
-) {
+export async function handleCreateOrder(message: createOrderMessage) {
 	console.log('Engine is creating order');
 	const { loopbackId } = message;
-	const isReplay = options?.isReplay === true;
 
 	const positiveDecimalCheck = (value: unknown): value is string =>
 		typeof value === 'string' &&
@@ -73,17 +66,13 @@ export async function handleCreateOrder(
 	);
 
 	if (!orderbook) {
-		if (!isReplay) {
-			await rejectOrder('Market not found in engine', loopbackId);
-		}
+		await rejectOrder('Market not found in engine', loopbackId);
 		return;
 	}
 
-	const freezeReason = getEngineFreezeReason({ isReplay });
+	const freezeReason = getEngineFreezeReason();
 	if (freezeReason) {
-		if (!isReplay) {
-			await rejectOrder(freezeReason, loopbackId);
-		}
+		await rejectOrder(freezeReason, loopbackId);
 		return;
 	}
 
@@ -103,9 +92,7 @@ export async function handleCreateOrder(
 					message.time_in_force !== 'ioc' &&
 					message.time_in_force !== 'fok')
 			) {
-				if (!isReplay) {
-					await rejectOrder('Enter valid details', loopbackId);
-				}
+				await rejectOrder('Enter valid details', loopbackId);
 				return;
 			}
 
@@ -154,9 +141,7 @@ export async function handleCreateOrder(
 					? new Money(balance.available).lt(totalRequiredAvailable)
 					: new Money(balance.available).lt(0))
 			) {
-				if (!isReplay) {
-					await rejectOrder('Insufficient available balance', loopbackId);
-				}
+				await rejectOrder('Insufficient available balance', loopbackId);
 				return;
 			}
 
@@ -206,15 +191,11 @@ export async function handleCreateOrder(
 				balance.available = new Money(balance.available)
 					.plus(totalUpfrontReserve)
 					.toFixed();
-				if (!isReplay) {
-					await rejectOrder(result.error, loopbackId);
-				}
+				await rejectOrder(result.error, loopbackId);
 				return;
 			}
 
-			const { balanceUpdates } = settleFills(orderbook, result.fills ?? [], {
-				isReplay,
-			});
+			const { balanceUpdates } = settleFills(orderbook, result.fills ?? []);
 
 			if (message.time_in_force === 'ioc') {
 				const remainingReserve = new Money(
@@ -236,21 +217,18 @@ export async function handleCreateOrder(
 				orderbook,
 				result.fills ?? [],
 				balanceUpdates,
-				isReplay,
 			);
 
-			if (!isReplay) {
-				await publishTradeFills(allFills);
+			await publishTradeFills(allFills);
 
-				await publisher.xAdd('to-backend', '*', {
-					loopbackId,
-					status: 'accepted',
-					orderId: message.orderId,
-					initialMargin: initialMargin.toFixed(),
-					result: JSON.stringify(result),
-					balanceUpdates: JSON.stringify(balanceUpdates),
-				});
-			}
+			await publisher.xAdd('to-backend', '*', {
+				loopbackId,
+				status: 'accepted',
+				orderId: message.orderId,
+				initialMargin: initialMargin.toFixed(),
+				result: JSON.stringify(result),
+				balanceUpdates: JSON.stringify(balanceUpdates),
+			});
 
 			break;
 		}
@@ -268,17 +246,13 @@ export async function handleCreateOrder(
 				new Money(message.leverage).gt(maxLeverage) ||
 				(message.time_in_force !== 'ioc' && message.time_in_force !== 'fok')
 			) {
-				if (!isReplay) {
-					await rejectOrder('Enter valid details', loopbackId);
-				}
+				await rejectOrder('Enter valid details', loopbackId);
 				return;
 			}
 
 			const balance = balances.get(message.userId);
 			if (!balance || new Money(balance.available).lt(0)) {
-				if (!isReplay) {
-					await rejectOrder('User balance not available', loopbackId);
-				}
+				await rejectOrder('User balance not available', loopbackId);
 				return;
 			}
 
@@ -311,41 +285,31 @@ export async function handleCreateOrder(
 				userFeeRates.takerFeeRate,
 			);
 			if ('error' in result && result.error) {
-				if (!isReplay) {
-					await rejectOrder(result.error, loopbackId);
-				}
+				await rejectOrder(result.error, loopbackId);
 				return;
 			}
 
-			const { balanceUpdates } = settleFills(orderbook, result.fills ?? [], {
-				isReplay,
-			});
+			const { balanceUpdates } = settleFills(orderbook, result.fills ?? []);
 			const allFills = runPostFillRiskChecks(
 				orderbook,
 				result.fills ?? [],
 				balanceUpdates,
-				isReplay,
 			);
 
-			if (!isReplay) {
-				await publishTradeFills(allFills);
+			await publishTradeFills(allFills);
 
-				await publisher.xAdd('to-backend', '*', {
-					loopbackId,
-					status: 'accepted',
-					orderId: message.orderId,
-					initialMargin: result.initialMargin ?? '0',
-					result: JSON.stringify(result),
-					balanceUpdates: JSON.stringify(balanceUpdates),
-				});
-			}
+			await publisher.xAdd('to-backend', '*', {
+				loopbackId,
+				status: 'accepted',
+				orderId: message.orderId,
+				initialMargin: result.initialMargin ?? '0',
+				result: JSON.stringify(result),
+				balanceUpdates: JSON.stringify(balanceUpdates),
+			});
 			break;
 		}
 
 		default: {
-			if (!isReplay) {
-				await rejectOrder('Unsupported order type', loopbackId);
-			}
 			break;
 		}
 	}

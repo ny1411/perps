@@ -12,10 +12,7 @@ type GetPositionsMessage = Extract<
 // send to backend with the user's open positions from engine memory
 export async function handleGetPositions(
 	message: GetPositionsMessage,
-	options?: { isReplay?: boolean },
 ) {
-	if (options?.isReplay) return;
-
 	const userPositions = getUserOpenPositions(message.userId, message.marketId);
 
 	await publisher.xAdd('to-backend', '*', {

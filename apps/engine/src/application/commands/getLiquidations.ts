@@ -11,10 +11,7 @@ type GetLiquidationsMessage = Extract<
 
 export async function handleGetLiquidations(
 	message: GetLiquidationsMessage,
-	options?: { isReplay?: boolean },
 ) {
-	if (options?.isReplay) return;
-
 	const liquidations = getLiquidationHistory({
 		marketId: message.marketId,
 		userId: message.userId,
