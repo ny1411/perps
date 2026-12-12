@@ -56,7 +56,6 @@ type CreateOrder = {
 
 export const ENGINE_COMMAND_DEADLINE_MS = 10_000;
 export const ENGINE_COMMITS_STREAM = 'engine-commits';
-export const ENGINE_OPERATIONS_KEY = 'engine:operations';
 
 export type EngineCommandMetadata = {
 	/** Producer-assigned execution deadline, independent of reply waiting. */

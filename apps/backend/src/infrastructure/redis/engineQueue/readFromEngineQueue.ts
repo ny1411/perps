@@ -82,7 +82,7 @@ export async function handleEngineReply(
 		if (message.status === 'accepted' || message.status === 'rejected') {
 			pending.resolve(message as EngineReply);
 		} else {
-			pending.reject(new Error('Engine returned an invalid response status'));
+			pending.reject(new Error('Engine sent a unknown response.'));
 		}
 
 		deletePendingReply(message.loopbackId);

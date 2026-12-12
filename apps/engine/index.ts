@@ -1,4 +1,3 @@
-import { replayFromLastProcessedId } from './src/infrastructure/redis/engineQueue/replayEngineQueue';
 import {
 	sendBalanceDataToClientWebSocket,
 	sendMarketDataToClientWebSocket,
@@ -9,9 +8,10 @@ import {
 	saveToSnapshots,
 } from './src/infrastructure/snapshot/snapshot';
 
-if (!process.env.SNAPSHOT_VERSION) throw new Error('SNAPSHOT_VERSION is required');
+if (!process.env.SNAPSHOT_VERSION)
+	throw new Error('SNAPSHOT_VERSION is required');
 await restoreFromSnapshot();
-await replayFromLastProcessedId();
+
 console.log('Engine recovered and ready');
 setInterval(
 	() => {

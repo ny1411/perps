@@ -1,5 +1,3 @@
-import { OperationPendingError } from './infrastructure/redis/engineQueue/operationPending';
-import { operationsRouter } from './routes/operations';
 import express, {
 	type Request,
 	type Response,
@@ -150,14 +148,6 @@ export function createApp() {
 					// The durable reply consumer projects balances before resolving this waiter.
 					// Writing again here could overwrite a newer engine settlement.
 				} catch (e) {
-					if (e instanceof OperationPendingError) {
-						return {
-							status: 'pending',
-							code: 202,
-							message: e.message,
-							operationId: e.operationId,
-						};
-					}
 					if (e instanceof Prisma.PrismaClientKnownRequestError) {
 						const { code, message } = getPrismaErrorDetails(e);
 						return {
@@ -241,12 +231,6 @@ export function createApp() {
 				account: reply.account,
 			});
 		} catch (e) {
-			if (e instanceof OperationPendingError) {
-				return res.status(503).json({
-					status: 'error',
-					message: 'Account temporarily unavailable',
-				});
-			}
 			if (e instanceof Prisma.PrismaClientKnownRequestError) {
 				const { code, message } = getPrismaErrorDetails(e);
 				return res.status(code ?? 500).json({ status: 'error', message });
@@ -257,7 +241,6 @@ export function createApp() {
 		}
 	});
 
-	app.use('/operations', operationsRouter);
 	app.use('/orders', ordersRoute);
 
 	app.use('/admin', adminRoute);
