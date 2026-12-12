@@ -1,3 +1,6 @@
+import { AccountNotifications } from "./components/AccountNotifications";
+import { AnimatedInput } from "./components/ui/interactions";
+import { ToastStack } from './components/ui/interactions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BrowserRouter,
@@ -79,7 +82,7 @@ const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   if (decision === 'loading') {
     return (
-      <main className="min-h-screen bg-[#000000] text-white flex items-center justify-center p-6 font-sans select-none">
+      <main className="min-h-screen bg-[#000000] text-white flex items-center justify-center p-6 font-sans ">
         <p role="status" className="text-sm text-zinc-400">
           Verifying administrator access...
         </p>
@@ -89,7 +92,7 @@ const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   if (decision === 'error') {
     return (
-      <main className="min-h-screen bg-[#000000] text-white flex items-center justify-center p-6 font-sans select-none">
+      <main className="min-h-screen bg-[#000000] text-white flex items-center justify-center p-6 font-sans ">
         <div className="max-w-md rounded-2xl border border-white/10 bg-[#141620] p-6 text-center space-y-4">
           <p role="alert" className="text-sm text-zinc-300">
             Unable to verify administrator access.
@@ -205,7 +208,7 @@ const AdminPage: React.FC = () => {
   const navigate = useNavigate();
 
   return (
-    <main className="min-h-screen bg-[#000000] text-white p-6 md:p-12 font-sans select-none">
+    <main className="admin-shell min-h-screen bg-[#000000] text-white p-6 md:p-12 font-sans ">
       <div className="mx-auto max-w-3xl">
         <button
           type="button"
@@ -297,7 +300,7 @@ const ProfilePage: React.FC = () => {
 
   return (
     <>
-      <main className="min-h-screen bg-[#000000] p-6 text-white md:p-12 font-sans select-none">
+      <main className="profile-shell min-h-screen bg-[#000000] p-6 text-white md:p-12 font-sans ">
         <div className="mx-auto max-w-4xl space-y-6">
           <div className="flex items-center justify-between">
             <button
@@ -321,13 +324,13 @@ const ProfilePage: React.FC = () => {
             <p className="text-xs uppercase tracking-[.25em] text-[#8e8e8e]">
               Account · {username}
             </p>
-            <h1 className="mt-2 text-3xl font-semibold">Profile, Collateral &amp; Risk</h1>
+            <h1 className="mt-2 text-3xl font-semibold">Your portfolio</h1>
           </header>
 
           {/* Balance Summary + Deposit */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="rounded-2xl border border-white/10 bg-[#121318] p-6 space-y-4">
-              <h2 className="text-sm font-bold text-white">Live Engine Margin</h2>
+              <h2 className="text-sm font-bold text-white">Account balance</h2>
               <div className="grid grid-cols-3 gap-3 font-mono text-xs">
                 <div className="rounded-xl bg-black/40 border border-white/5 p-3">
                   <div className="text-[10px] font-sans text-[#8e8e8e] uppercase">Total</div>
@@ -367,8 +370,8 @@ const ProfilePage: React.FC = () => {
               className="rounded-2xl border border-white/10 bg-[#121318] p-6"
             >
               <label className="text-sm text-[#8e8e8e] block">
-                Deposit USDC Collateral (POST /onramp)
-                <input
+                Deposit USDC collateral
+                <AnimatedInput autoScale
                   type="number"
                   min="0.01"
                   step="any"
@@ -503,11 +506,19 @@ const ProfilePage: React.FC = () => {
   );
 };
 
+const RouteSurface: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { pathname } = useLocation();
+  return <div className={pathname === '/' || pathname === '/index.html' ? 'public-surface' : 'app-surface'}><AccountNotifications token={isAuthenticated() ? localStorage.getItem('perps_token') : null} />{children}</div>;
+};
+
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
+      <RouteSurface>
+      <ToastStack />
       <Routes>
         <Route path="/" element={<LandingPageWrapper />} />
+        <Route path="/index.html" element={<Navigate to="/" replace />} />
 
         <Route
           path="/dashboard"
@@ -571,6 +582,7 @@ export const App: React.FC = () => {
           }
         />
       </Routes>
+      </RouteSurface>
     </BrowserRouter>
   );
 };

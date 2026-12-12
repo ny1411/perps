@@ -111,7 +111,7 @@ const MARKET_NEWS: NewsItem[] = [
 
 export const BackpackRightSidebar: React.FC = () => {
   return (
-    <aside className="w-full xl:w-80 flex flex-col gap-6 select-none">
+    <aside className="w-full xl:w-80 flex flex-col gap-6 ">
       {/* 1. Macro Calendar Section */}
       <div className="flex flex-col">
         <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">

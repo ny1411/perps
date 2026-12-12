@@ -1,27 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { AnimatedInput } from "./ui/interactions";
+import {
+  WakeSlider,
+  SlideConfirm,
+  LiquidToggle,
+  notify,
+} from "./ui/interactions";
+import React, { useEffect, useRef, useState } from "react";
 import {
   computeHyperliquidRisk,
   formatPrice,
+  getPricePrecision,
   type MarketInfo,
   type OrderTimeInForce,
   type Position,
   type UserSession,
-} from '../types/exchange';
-import { apiCreateOrder } from '../services/api';
-import { AlertCircle, CheckCircle2, Sliders } from 'lucide-react';
+} from "../types/exchange";
+import { apiCreateOrder } from "../services/api";
+import { Sliders } from "lucide-react";
 
 export interface SubmittedOrderOutcome {
   id: string;
   marketId: string;
   symbol: string;
-  type: 'limit' | 'market';
+  type: "limit" | "market";
   timeInForce: OrderTimeInForce;
-  side: 'buy' | 'sell';
+  side: "buy" | "sell";
   price: number;
   qty: number;
   filledQty: number;
   remainingQty: number;
-  status: 'Open' | 'PartiallyFilled' | 'Filled' | 'Closed';
+  status: "Open" | "PartiallyFilled" | "Filled" | "Closed";
   timestamp: string;
   initialMargin: string;
   message: string;
@@ -53,17 +61,14 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   onOpenDeposit,
   onOrderSuccess,
 }) => {
-  const [side, setSide] = useState<'buy' | 'sell'>('buy');
-  const [orderType, setOrderType] = useState<'limit' | 'market'>('limit');
-  const [timeInForce, setTimeInForce] = useState<OrderTimeInForce>('gtc');
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [orderType, setOrderType] = useState<"limit" | "market">("limit");
+  const [timeInForce, setTimeInForce] = useState<OrderTimeInForce>("gtc");
   const [leverage, setLeverage] = useState<number>(10);
-  const [price, setPrice] = useState<string>('');
-  const [qty, setQty] = useState<string>('1');
+  const [price, setPrice] = useState<string>("");
+  const [qty, setQty] = useState<string>("1");
+  const [showRisk, setShowRisk] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'pending'; message: string } | null>(
-    null
-  );
-
   const priceDirtyRef = useRef(false);
   const maxLeverage = market?.maxLeverage || 50;
   const markPrice = market?.markPrice ?? 0;
@@ -73,15 +78,28 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   }, [market?.id, maxLeverage]);
 
   useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("perps:conversion");
+      if (raw && market) {
+        const size = JSON.parse(raw);
+        if (size.marketId === market.id) {
+          setQty(String(size.qty));
+          sessionStorage.removeItem("perps:conversion");
+        }
+      }
+    } catch {
+      sessionStorage.removeItem("perps:conversion");
+    }
     priceDirtyRef.current = false;
-    setPrice(markPrice > 0 ? String(markPrice) : '');
-    setFeedback(null);
+    setPrice(
+      markPrice > 0 ? markPrice.toFixed(getPricePrecision(markPrice)) : "",
+    );
   }, [market?.id]);
 
   // Populate limit price once live markPrice arrives if user hasn't typed a custom price
   useEffect(() => {
     if (!priceDirtyRef.current && markPrice > 0 && !price) {
-      setPrice(String(markPrice));
+      setPrice(markPrice.toFixed(getPricePrecision(markPrice)));
     }
   }, [markPrice, price]);
 
@@ -89,16 +107,16 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   useEffect(() => {
     if (selectedPrice !== null && selectedPrice > 0) {
       priceDirtyRef.current = true;
-      setPrice(String(selectedPrice));
-      setOrderType('limit');
+      setPrice(selectedPrice.toFixed(getPricePrecision(selectedPrice)));
+      setOrderType("limit");
     }
   }, [selectedPrice]);
 
-  const handleOrderTypeChange = (nextType: 'limit' | 'market') => {
+  const handleOrderTypeChange = (nextType: "limit" | "market") => {
     setOrderType(nextType);
     setTimeInForce((prev) => {
-      if (nextType === 'market') {
-        return prev === 'fok' ? 'fok' : 'ioc';
+      if (nextType === "market") {
+        return prev === "fok" ? "fok" : "ioc";
       }
       return prev;
     });
@@ -106,19 +124,20 @@ export const OrderForm: React.FC<OrderFormProps> = ({
 
   const parsedLimitPrice = parseFloat(price);
   const effectivePrice =
-    orderType === 'market'
+    orderType === "market"
       ? markPrice
       : Number.isFinite(parsedLimitPrice) && parsedLimitPrice > 0
-      ? parsedLimitPrice
-      : markPrice;
+        ? parsedLimitPrice
+        : markPrice;
   const numQty = parseFloat(qty) || 0;
-  const orderValue = effectivePrice > 0 && numQty > 0 ? effectivePrice * numQty : 0;
+  const orderValue =
+    effectivePrice > 0 && numQty > 0 ? effectivePrice * numQty : 0;
 
   // Estimate close vs open portion against existing opposite-side position
   const oppositeQty =
     openPosition &&
-    ((side === 'buy' && openPosition.side === 'short') ||
-      (side === 'sell' && openPosition.side === 'long'))
+    ((side === "buy" && openPosition.side === "short") ||
+      (side === "sell" && openPosition.side === "long"))
       ? openPosition.size
       : 0;
   const openLegQty = Math.max(0, numQty - oppositeQty);
@@ -126,7 +145,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   const initialMargin = leverage > 0 ? openNotional / leverage : openNotional;
 
   const estFeeRate =
-    orderType === 'limit' && timeInForce === 'gtc'
+    orderType === "limit" && timeInForce === "gtc"
       ? TIER1_MAKER_FEE_RATE
       : TIER1_TAKER_FEE_RATE;
   const estFee = orderValue * estFeeRate;
@@ -136,7 +155,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   const estLiqPrice =
     effectivePrice > 0 && numQty > 0
       ? computeHyperliquidRisk({
-          side: side === 'buy' ? 'long' : 'short',
+          side: side === "buy" ? "long" : "short",
           qty: numQty,
           entryPrice: effectivePrice,
           isolatedMargin: (effectivePrice * numQty) / leverage,
@@ -145,118 +164,118 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         }).liquidationPrice
       : 0;
 
-  const oracleBlocked = isOracleHealthy === false || (market !== null && markPrice <= 0);
+  const oracleBlocked =
+    isOracleHealthy === false || (market !== null && markPrice <= 0);
 
   const handlePercentageClick = (pct: number) => {
-    setFeedback(null);
     if (!userSession.balance || userSession.balance <= 0) {
       onOpenDeposit();
       return;
     }
     if (effectivePrice <= 0) {
-      setFeedback({
-        type: 'error',
-        message: 'Enter a limit price or wait for live mark price before sizing by %.',
-      });
+      notify("Enter a limit price or wait for live mark price before sizing by %.", "error");
       return;
     }
     const availableForMargin = userSession.availableMargin;
     if (availableForMargin <= 0) {
-      setFeedback({ type: 'error', message: 'No available margin to size an opening order.' });
+      notify("No available margin to size an opening order.", "error");
       return;
     }
     const maxMargin = availableForMargin * (pct / 100);
     // Reserve room for fee as well as initial margin
-    const unitCost = effectivePrice / leverage + effectivePrice * TIER1_TAKER_FEE_RATE;
+    const unitCost =
+      effectivePrice / leverage + effectivePrice * TIER1_TAKER_FEE_RATE;
     const calculatedQty = unitCost > 0 ? maxMargin / unitCost : 0;
-    setQty(calculatedQty > 0 ? calculatedQty.toFixed(4).replace(/\.?0+$/, '') : '0');
+    setQty(
+      calculatedQty > 0 ? calculatedQty.toFixed(4).replace(/\.?0+$/, "") : "0",
+    );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
+  const handleSubmit = async (): Promise<boolean> => {
+    if (loading) return false;
 
     if (!market) {
-      setFeedback({ type: 'error', message: 'Select an active market first.' });
-      return;
+      notify("Select an active market first.", "error");
+      return false;
     }
 
     if (!userSession.token) {
       onOpenAuth();
-      return;
+      return false;
     }
 
     if (!marketDataConnected) {
-      setFeedback({ type: 'error', message: 'Live WebSocket is disconnected. Orders disabled.' });
-      return;
+      notify("Live WebSocket is disconnected. Orders disabled.", "error");
+      return false;
     }
 
     if (oracleBlocked) {
-      setFeedback({
-        type: 'error',
-        message: 'Engine orders are paused while market oracle feed is unavailable or stale.',
-      });
-      return;
+      notify("Engine orders are paused while market oracle feed is unavailable or stale.", "error");
+      return false;
     }
 
     if (!/^\d+(\.\d+)?$/.test(qty.trim()) || numQty <= 0) {
-      setFeedback({ type: 'error', message: 'Enter a valid positive order quantity.' });
-      return;
+      notify("Enter a valid positive order quantity.", "error");
+      return false;
     }
 
     if (
-      orderType === 'limit' &&
-      (!/^\d+(\.\d+)?$/.test(price.trim()) || !Number.isFinite(parsedLimitPrice) || parsedLimitPrice <= 0)
+      orderType === "limit" &&
+      (!/^\d+(\.\d+)?$/.test(price.trim()) ||
+        !Number.isFinite(parsedLimitPrice) ||
+        parsedLimitPrice <= 0)
     ) {
-      setFeedback({ type: 'error', message: 'Enter a valid positive limit price.' });
-      return;
+      notify("Enter a valid positive limit price.", "error");
+      return false;
     }
 
     if (openLegQty > 0 && requiredUpfront > userSession.availableMargin) {
-      setFeedback({
-        type: 'error',
-        message: 'Insufficient available margin for opening size + fee reserve.',
-      });
-      return;
+      notify("Insufficient available margin for opening size + fee reserve.", "error");
+      return false;
     }
 
     setLoading(true);
 
     try {
-      const res = await apiCreateOrder(userSession.token, {
-        marketId: market.id,
-        orderType,
-        side,
-        qty: qty.trim(),
-        leverage: leverage.toString(),
-        time_in_force: timeInForce,
-        price: orderType === 'limit' ? price.trim() : undefined,
-      }, () => setFeedback({ type: 'pending', message: 'Operation is pending' }));
+      const res = await apiCreateOrder(
+        userSession.token,
+        {
+          marketId: market.id,
+          orderType,
+          side,
+          qty: qty.trim(),
+          leverage: leverage.toString(),
+          time_in_force: timeInForce,
+          price: orderType === "limit" ? price.trim() : undefined,
+        },
+        () => notify("Operation is pending", "pending"),
+      );
 
       const remainingQty =
         res.remainingQty !== undefined
           ? parseFloat(res.remainingQty) || 0
-          : res.message === 'Order filled completely'
-          ? 0
-          : numQty;
+          : res.message === "Order filled completely"
+            ? 0
+            : numQty;
       const filledQty = Math.max(0, numQty - remainingQty);
 
-      let derivedStatus: SubmittedOrderOutcome['status'] = 'Closed';
-      if (res.message === 'Order filled completely') {
-        derivedStatus = 'Filled';
-      } else if (res.message === 'Order accepted, but not filled completely') {
-        derivedStatus = orderType === 'limit' && timeInForce === 'gtc' ? 'PartiallyFilled' : 'Closed';
-      } else if (orderType === 'limit' && timeInForce === 'gtc') {
-        derivedStatus = 'Open';
+      let derivedStatus: SubmittedOrderOutcome["status"] = "Closed";
+      if (res.message === "Order filled completely") {
+        derivedStatus = "Filled";
+      } else if (res.message === "Order accepted, but not filled completely") {
+        derivedStatus =
+          orderType === "limit" && timeInForce === "gtc"
+            ? "PartiallyFilled"
+            : "Closed";
+      } else if (orderType === "limit" && timeInForce === "gtc") {
+        derivedStatus = "Open";
       } else {
-        derivedStatus = 'Closed';
+        derivedStatus = "Closed";
       }
+      // Prefer the engine outcome; keep the fallback for older API responses.
+      derivedStatus = res.orderStatus ?? derivedStatus;
 
-      setFeedback({
-        type: 'success',
-        message: `${res.message}${res.orderId ? ` (${res.orderId.slice(0, 14)})` : ''}`,
-      });
-
+      notify(res.message, "success");
       onOrderSuccess({
         id: res.orderId || `order-${Date.now()}`,
         marketId: market.id,
@@ -273,41 +292,45 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         initialMargin: res.initialMargin || initialMargin.toFixed(2),
         message: res.message,
       });
+      return true;
     } catch (err: any) {
-      setFeedback({
-        type: 'error',
-        message: err?.message || 'Order rejected by exchange',
-      });
+      notify(err?.message || "Order rejected by exchange", "error");
+      return false;
     } finally {
       setLoading(false);
     }
   };
 
   const tifChoices: OrderTimeInForce[] =
-    orderType === 'limit' ? ['gtc', 'ioc', 'fok'] : ['ioc', 'fok'];
+    orderType === "limit" ? ["gtc", "ioc", "fok"] : ["ioc", "fok"];
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#10121a] border-l border-white/10 select-none text-xs p-3 font-sans overflow-y-auto">
+    <div
+      data-side={side}
+      className="order-form flex flex-col h-full w-full bg-[#161616] border-l border-white/10  text-xs p-3 font-sans overflow-y-auto"
+    >
       {/* Side Selector */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#151722] rounded-lg mb-3 border border-white/5">
+      <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#232323] rounded-lg mb-3 border border-white/5">
         <button
           type="button"
-          onClick={() => setSide('buy')}
+          onClick={() => setSide("buy")}
+          data-trade-side={side === "buy" ? "buy" : undefined}
           className={`py-2 rounded-md font-bold text-xs uppercase tracking-wider transition-all cursor-pointer ${
-            side === 'buy'
-              ? 'bg-trade-green text-black shadow-md'
-              : 'text-zinc-400 hover:text-white'
+            side === "buy"
+              ? "bg-trade-green text-black shadow-md"
+              : "text-zinc-400 hover:text-white"
           }`}
         >
           Buy / Long
         </button>
         <button
           type="button"
-          onClick={() => setSide('sell')}
+          onClick={() => setSide("sell")}
+          data-trade-side={side === "sell" ? "sell" : undefined}
           className={`py-2 rounded-md font-bold text-xs uppercase tracking-wider transition-all cursor-pointer ${
-            side === 'sell'
-              ? 'bg-trade-red text-white shadow-md'
-              : 'text-zinc-400 hover:text-white'
+            side === "sell"
+              ? "bg-trade-red text-white shadow-md"
+              : "text-zinc-400 hover:text-white"
           }`}
         >
           Sell / Short
@@ -319,22 +342,22 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => handleOrderTypeChange('limit')}
+            onClick={() => handleOrderTypeChange("limit")}
             className={`px-3 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
-              orderType === 'limit'
-                ? 'bg-white/10 text-white font-semibold'
-                : 'text-zinc-400 hover:text-white'
+              orderType === "limit"
+                ? "bg-white/10 text-white font-semibold"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
             Limit
           </button>
           <button
             type="button"
-            onClick={() => handleOrderTypeChange('market')}
+            onClick={() => handleOrderTypeChange("market")}
             className={`px-3 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
-              orderType === 'market'
-                ? 'bg-white/10 text-white font-semibold'
-                : 'text-zinc-400 hover:text-white'
+              orderType === "market"
+                ? "bg-white/10 text-white font-semibold"
+                : "text-zinc-400 hover:text-white"
             }`}
           >
             Market
@@ -349,8 +372,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
               onClick={() => setTimeInForce(tif)}
               className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase transition-colors cursor-pointer ${
                 timeInForce === tif
-                  ? 'bg-white/15 text-white font-bold'
-                  : 'text-zinc-500 hover:text-zinc-300'
+                  ? "bg-white/15 text-white font-bold"
+                  : "text-zinc-500 hover:text-zinc-300"
               }`}
               title={`Time in Force: ${tif.toUpperCase()}`}
             >
@@ -360,9 +383,12 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3 flex-1">
+      <form
+        onSubmit={(e) => e.preventDefault()}
+        className="flex flex-col gap-3 flex-1"
+      >
         {/* Leverage Control */}
-        <div className="bg-[#141622] p-2.5 rounded-lg border border-white/5">
+        <div className="bg-[#1c1c1c] p-2.5 rounded-lg border border-white/5">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[11px] text-zinc-400 flex items-center gap-1">
               <Sliders className="w-3 h-3 text-zinc-500" />
@@ -373,13 +399,10 @@ export const OrderForm: React.FC<OrderFormProps> = ({
             </span>
           </div>
 
-          <input
-            type="range"
-            min="1"
-            max={maxLeverage}
+          <WakeSlider
             value={leverage}
-            onChange={(e) => setLeverage(parseInt(e.target.value, 10))}
-            className="w-full accent-white h-1.5 bg-zinc-700 rounded-lg cursor-pointer"
+            max={maxLeverage}
+            onChange={setLeverage}
           />
 
           <div className="flex items-center justify-between mt-2 gap-1">
@@ -392,8 +415,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
                   onClick={() => setLeverage(lev)}
                   className={`flex-1 py-0.5 rounded text-[10px] font-mono border transition-all cursor-pointer ${
                     leverage === lev
-                      ? 'border-white text-white font-bold bg-white/10'
-                      : 'border-white/5 text-zinc-400 hover:text-white'
+                      ? "border-white text-white font-bold bg-white/10"
+                      : "border-white/5 text-zinc-400 hover:text-white"
                   }`}
                 >
                   {lev}x
@@ -403,7 +426,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
         </div>
 
         {/* Limit Price */}
-        {orderType === 'limit' && (
+        {orderType === "limit" && (
           <div>
             <div className="flex items-center justify-between text-[10px] uppercase font-mono text-zinc-400 mb-1">
               <label htmlFor="order-limit-price">Order Price</label>
@@ -412,16 +435,17 @@ export const OrderForm: React.FC<OrderFormProps> = ({
                   type="button"
                   onClick={() => {
                     priceDirtyRef.current = true;
-                    setPrice(String(markPrice));
+                    setPrice(markPrice.toFixed(getPricePrecision(markPrice)));
                   }}
                   className="text-zinc-400 hover:text-white cursor-pointer"
                 >
-                  Mark: ${formatPrice(markPrice)}
+                  Mark: ${markPrice.toFixed(getPricePrecision(markPrice))}
                 </button>
               )}
             </div>
             <div className="relative">
-              <input
+              <AnimatedInput
+                autoScale
                 id="order-limit-price"
                 type="number"
                 step="any"
@@ -431,7 +455,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
                   setPrice(e.target.value);
                 }}
                 placeholder="0.00"
-                className="w-full bg-[#151722] border border-white/10 focus:border-white/30 rounded-lg px-3 py-2 pr-14 text-white font-mono text-xs outline-none"
+                className="w-full bg-[#232323] border border-white/10 focus:border-white/30 rounded-lg px-3 py-2 pr-14 text-white font-mono text-xs outline-none"
               />
               <span className="absolute right-3 top-2.5 text-zinc-400 font-mono text-[11px]">
                 USDC
@@ -447,17 +471,18 @@ export const OrderForm: React.FC<OrderFormProps> = ({
             <span>Avail: ${(userSession.availableMargin || 0).toFixed(2)}</span>
           </div>
           <div className="relative">
-            <input
+            <AnimatedInput
+              autoScale
               id="order-qty"
               type="number"
               step="any"
               value={qty}
               onChange={(e) => setQty(e.target.value)}
-              className="w-full bg-[#151722] border border-white/10 focus:border-white/30 rounded-lg px-3 py-2 pr-14 text-white font-mono text-xs outline-none"
+              className="w-full bg-[#232323] border border-white/10 focus:border-white/30 rounded-lg px-3 py-2 pr-14 text-white font-mono text-xs outline-none"
               placeholder="0.00"
             />
             <span className="absolute right-3 top-2.5 text-zinc-400 font-mono text-[11px]">
-              {market?.baseAsset || 'ASSET'}
+              {market?.baseAsset || "ASSET"}
             </span>
           </div>
 
@@ -467,7 +492,7 @@ export const OrderForm: React.FC<OrderFormProps> = ({
                 key={pct}
                 type="button"
                 onClick={() => handlePercentageClick(pct)}
-                className="flex-1 py-1 rounded bg-[#151722] hover:bg-white/10 border border-white/5 text-[10px] font-mono text-zinc-300 transition-colors cursor-pointer"
+                className="flex-1 py-1 rounded bg-[#232323] hover:bg-white/10 border border-white/5 text-[10px] font-mono text-zinc-300 transition-colors cursor-pointer"
               >
                 {pct}%
               </button>
@@ -475,79 +500,69 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           </div>
         </div>
 
+        <LiquidToggle
+          checked={showRisk}
+          onChange={setShowRisk}
+          label="Show order risk"
+        />
         {/* Order Risk Summary */}
-        <div className="bg-[#141622] p-2.5 rounded-lg border border-white/5 flex flex-col gap-1.5 text-[11px] font-mono text-zinc-400 mt-1">
-          <div className="flex justify-between">
-            <span>Order Value</span>
-            <span className="text-white">${orderValue.toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>{oppositeQty > 0 && openLegQty === 0 ? 'Reduce Only Margin' : 'Margin Required'}</span>
-            <span className="text-white font-bold">
-              {oppositeQty > 0 && openLegQty === 0 ? '$0.00 (Close)' : `$${initialMargin.toFixed(2)}`}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span>Est. Liq Price</span>
-            <span className="text-amber-400">
-              {estLiqPrice > 0 ? `$${formatPrice(estLiqPrice)}` : '—'}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span>
-              Tier 1 Fee ({orderType === 'limit' && timeInForce === 'gtc' ? '0.02%' : '0.05%'})
-            </span>
-            <span className="text-zinc-300">${estFee.toFixed(4)}</span>
-          </div>
-        </div>
-
-        {feedback && (
-          <div
-            role={feedback.type === 'error' ? 'alert' : 'status'}
-            aria-live="polite"
-            className={`p-2 rounded-lg text-xs flex items-start gap-1.5 ${
-              feedback.type === 'pending'
-                ? 'bg-white/5 text-zinc-300 border border-white/10'
-                : feedback.type === 'success'
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                : 'bg-red-500/10 text-red-400 border border-red-500/20'
-            }`}
-          >
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            )}
-            <span className="break-words">{feedback.message}</span>
+        {showRisk && (
+          <div className="bg-[#1c1c1c] p-2.5 rounded-lg border border-white/5 flex flex-col gap-1.5 text-[11px] font-mono text-zinc-400 mt-1">
+            <div className="flex justify-between">
+              <span>Order Value</span>
+              <span className="text-white">${orderValue.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>
+                {oppositeQty > 0 && openLegQty === 0
+                  ? "Reduce Only Margin"
+                  : "Margin Required"}
+              </span>
+              <span className="text-white font-bold">
+                {oppositeQty > 0 && openLegQty === 0
+                  ? "$0.00 (Close)"
+                  : `$${initialMargin.toFixed(2)}`}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>Est. Liq Price</span>
+              <span className="text-amber-400">
+                {estLiqPrice > 0 ? `$${formatPrice(estLiqPrice)}` : "—"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>
+                Tier 1 Fee (
+                {orderType === "limit" && timeInForce === "gtc"
+                  ? "0.02%"
+                  : "0.05%"}
+                )
+              </span>
+              <span className="text-zinc-300">${estFee.toFixed(4)}</span>
+            </div>
           </div>
         )}
-
         {/* Submit Button */}
         <div className="mt-auto pt-2">
           {userSession.token ? (
-            <button
-              type="submit"
-              disabled={loading || !market || !marketDataConnected || oracleBlocked}
-              className={`w-full py-3 rounded-lg font-bold text-xs uppercase tracking-wider transition-all shadow-lg flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
-                side === 'buy'
-                  ? 'bg-trade-green hover:bg-emerald-400 text-black'
-                  : 'bg-trade-red hover:bg-rose-600 text-white'
-              }`}
-            >
-              {loading ? (
-                <span>{feedback?.type === 'pending' ? 'Operation is pending' : 'Executing...'}</span>
-              ) : !market ? (
-                <span>No Market Selected</span>
-              ) : !marketDataConnected ? (
-                <span>WS Offline</span>
-              ) : oracleBlocked ? (
-                <span>Oracle Paused / Engine Frozen</span>
-              ) : (
-                <span>
-                  {side === 'buy' ? 'Place Buy / Long' : 'Place Sell / Short'} ({timeInForce.toUpperCase()})
-                </span>
-              )}
-            </button>
+            <SlideConfirm
+              key={market?.id ?? "no-market"}
+              disabled={
+                loading || !market || !marketDataConnected || oracleBlocked
+              }
+              busy={loading}
+              tone={side === "buy" ? "green" : "red"}
+              label={
+                !market
+                  ? "Select a market"
+                  : !marketDataConnected
+                    ? "Market feed offline"
+                    : oracleBlocked
+                      ? "Oracle paused"
+                      : `Slide to ${side === "buy" ? "buy / long" : "sell / short"}`
+              }
+              onConfirm={handleSubmit}
+            />
           ) : (
             <button
               type="button"

@@ -196,7 +196,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 	}, []);
 
 	return (
-		<div className="relative w-full h-full min-h-screen overflow-hidden bg-black select-none">
+		<div id="landing-shell" className="relative w-full h-full min-h-screen overflow-hidden bg-black">
 			<SignalWaveBackground />
 
 			{/* Main Single-Viewport Page Composition */}

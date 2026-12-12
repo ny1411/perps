@@ -174,7 +174,7 @@ export const Chart: React.FC<ChartProps> = ({ market, trades = [] }) => {
       const width = rect.width;
       const height = rect.height;
 
-      ctx.fillStyle = '#0e1017';
+      ctx.fillStyle = '#161616';
       ctx.fillRect(0, 0, width, height);
 
       const candles = candlesRef.current;
@@ -236,7 +236,7 @@ export const Chart: React.FC<ChartProps> = ({ market, trades = [] }) => {
       candles.forEach((c, i) => {
         const x = (startIndex + i) * candleGap + candleGap / 2;
         const isUp = c.close >= c.open;
-        const color = isUp ? '#00c087' : '#f6465d';
+        const color = isUp ? '#25e69a' : '#ff5368';
 
         if (maxVolume > 0 && c.volume > 0) {
           const volHeight = (c.volume / maxVolume) * (plotHeight * 0.18);
@@ -262,7 +262,7 @@ export const Chart: React.FC<ChartProps> = ({ market, trades = [] }) => {
       const currentY = getY(markPrice);
       const lastCandle = candles[candles.length - 1]!;
       const isLiveUp = lastCandle.close >= lastCandle.open;
-      const lineColor = isLiveUp ? '#00c087' : '#f6465d';
+      const lineColor = isLiveUp ? '#25e69a' : '#ff5368';
 
       ctx.strokeStyle = lineColor;
       ctx.lineWidth = 1;
@@ -294,7 +294,7 @@ export const Chart: React.FC<ChartProps> = ({ market, trades = [] }) => {
   return (
     <div
       ref={containerRef}
-      className="flex flex-col h-full w-full bg-[#0e1017] border-b border-white/10 select-none"
+      className="flex flex-col h-full w-full bg-[#161616] border-b border-white/10 "
     >
       {/* Chart Toolbar */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#12141d] text-xs">

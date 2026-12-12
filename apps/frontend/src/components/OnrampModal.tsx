@@ -1,3 +1,5 @@
+import { AnimatedInput } from "./ui/interactions";
+import { PendingLabel } from './ui/interactions';
 import React, { useState } from 'react';
 import { apiOnramp } from '../services/api';
 import { X, Wallet, CheckCircle2, AlertCircle, ArrowRight, Coins } from 'lucide-react';
@@ -59,12 +61,12 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md ">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="deposit-title"
-        className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white font-sans"
+        className="modal-shell relative w-full max-w-sm bg-[#171717] border border-white/10 rounded-2xl p-6 shadow-2xl text-white font-sans"
       >
         {/* Close Button */}
         <button
@@ -105,7 +107,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
             <label className="block text-[11px] font-medium text-zinc-400 mb-1.5 uppercase font-mono">
               Deposit Asset
             </label>
-            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#0d0e14] p-3 text-xs text-white">
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#1b1b1b] p-3 text-xs text-white">
               <Coins className="w-4 h-4" />
               USDC
             </div>
@@ -118,7 +120,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
               <span>Min: $10</span>
             </div>
             <div className="relative">
-              <input
+              <AnimatedInput autoScale
                 type="number"
                 step="1"
                 min="10"
@@ -126,7 +128,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
                 id="deposit-amount"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full bg-[#0d0e14] border border-white/10 focus:border-white/30 rounded-xl px-3 py-2.5 text-sm text-white font-mono outline-none"
+                className="w-full bg-[#1b1b1b] border border-white/10 focus:border-white/30 rounded-xl px-3 py-2.5 text-sm text-white font-mono outline-none"
               />
               <span className="absolute right-3 top-3 text-zinc-400 font-mono text-xs font-bold">
                 USDC
@@ -140,7 +142,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
                   key={val}
                   type="button"
                   onClick={() => setAmount(val)}
-                  className="py-1 rounded bg-[#0d0e14] hover:bg-white/10 border border-white/5 text-[10px] font-mono text-zinc-300 transition-colors"
+                  className="py-1 rounded bg-[#1b1b1b] hover:bg-white/10 border border-white/5 text-[10px] font-mono text-zinc-300 transition-colors"
                 >
                   ${val}
                 </button>
@@ -148,7 +150,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
             </div>
           </div>
 
-          <div className="bg-[#0d0e14] p-3 rounded-xl border border-white/5 text-[11px] font-mono text-zinc-400 flex flex-col gap-1">
+          <div className="bg-[#1b1b1b] p-3 rounded-xl border border-white/5 text-[11px] font-mono text-zinc-400 flex flex-col gap-1">
             <div className="flex justify-between">
               <span>Network fee</span>
               <span className="text-white">Shown by the funding service</span>
@@ -165,7 +167,7 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
             className="w-full py-3 rounded-xl font-bold text-xs bg-white text-black hover:bg-zinc-200 transition-all flex items-center justify-center gap-2 shadow-lg"
           >
             {loading ? (
-              <span>Submitting request...</span>
+              <PendingLabel>Processing deposit</PendingLabel>
             ) : (
               <>
                 <span>Deposit ${amount} USDC</span>

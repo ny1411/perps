@@ -1,3 +1,6 @@
+import { SegmentedControl, SelectMenu, WakeSlider } from "./ui/interactions";
+import { Input } from "./ui/input";
+import { Button } from "./ui/button";
 import React, { useEffect, useState } from 'react';
 import {
   apiGetCurrentUser,
@@ -14,11 +17,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Layers,
   Plus,
-  Rocket,
-  RotateCcw,
-  Shield,
   Trash2,
 } from 'lucide-react';
 
@@ -99,9 +98,9 @@ interface AdminConsoleProps {
 
 export const AdminConsole: React.FC<AdminConsoleProps> = ({
   onMarketMutated,
-  compact = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'create' | 'retry' | 'launch'>('create');
+  const [selectedPreset, setSelectedPreset] = useState<PresetKey | null>('SOL');
   const [adminSecret, setAdminSecret] = useState('');
   const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
 
@@ -148,6 +147,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   }, []);
 
   const loadPreset = (preset: PresetKey) => {
+    setSelectedPreset(preset);
     const p = PRESETS[preset];
     setSlug(p.slug);
     setSymbol(p.symbol);
@@ -221,7 +221,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setSuccessMsg(null);
 
     if (!adminSecret.trim()) {
-      setError('Enter the ADMIN_SECRET configured on the backend.');
+      setError('Enter your admin key.');
       return;
     }
 
@@ -264,7 +264,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setSuccessMsg(null);
 
     if (!adminSecret.trim()) {
-      setError('Enter the ADMIN_SECRET configured on the backend.');
+      setError('Enter your admin key.');
       return;
     }
     if (!marketId.trim()) {
@@ -290,7 +290,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setSuccessMsg(null);
 
     if (!adminSecret.trim()) {
-      setError('Enter the ADMIN_SECRET configured on the backend.');
+      setError('Enter your admin key.');
       return;
     }
     if (!marketId.trim()) {
@@ -314,376 +314,171 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     return <p role="status" className="text-sm text-slate-300">{access === 'loading' ? 'Checking admin access...' : access === 'denied' ? 'An administrator account is required.' : 'Unable to verify admin access. Reopen this panel to retry.'}</p>;
   }
 
+  const tabLabels = { create: 'Create market', retry: 'Retry setup', launch: 'Launch market' } as const;
+
   return (
-    <div className="text-white font-sans">
-      <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400 flex-shrink-0">
-          <Shield className="w-5 h-5" />
-        </div>
-        <div>
-          <h3 className="text-base font-bold flex flex-wrap items-center gap-2">
-            <span>Market Control &amp; Engine Admin</span>
-            <span className="text-[10px] bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-full font-mono">
-              /admin/*
-            </span>
-          </h3>
-          <p className="text-xs text-zinc-400">
-            Configure weighted Binance/Backpack spot oracle feeds and initialize markets in the engine.
-          </p>
-        </div>
+    <div className="admin-console text-white font-sans">
+      <header className="mb-6 pr-10">
+        <h2 className="text-lg font-semibold">Market control</h2>
+      </header>
+
+      <div className="mb-5">
+        <label htmlFor="admin-key" className="mb-2 block text-xs text-zinc-400">Admin key</label>
+        <Input id="admin-key" type="password" autoComplete="off" value={adminSecret}
+          onChange={(e) => setAdminSecret(e.target.value)} placeholder="Enter admin key" disabled={loading} />
       </div>
 
-      {/* Admin Secret Input */}
-      <div className="mb-4 bg-[#0d0e14] p-3 rounded-xl border border-white/10">
-        <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-          Admin Secret (header: <code className="text-purple-300">x-admin-key</code>)
-        </label>
-        <input
-          type="password"
-          value={adminSecret}
-          onChange={(e) => setAdminSecret(e.target.value)}
-          placeholder="Enter backend ADMIN_SECRET"
-          className="w-full bg-[#151722] border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono outline-none focus:border-purple-500/50"
-        />
-      </div>
-
-      {/* Nav Tabs */}
-      <div className="grid grid-cols-3 gap-1 p-1 bg-[#0d0e14] rounded-xl mb-4 border border-white/5 text-xs font-medium">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('create');
+      <div className="mb-5" aria-label="Market actions">
+        <SegmentedControl values={Object.values(tabLabels)} value={tabLabels[activeTab]}
+          onChange={(label) => {
+            if (loading) return;
+            const tab = (Object.keys(tabLabels) as Array<keyof typeof tabLabels>).find((key) => tabLabels[key] === label)!;
+            setActiveTab(tab);
             setError(null);
             setSuccessMsg(null);
-          }}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-            activeTab === 'create'
-              ? 'bg-purple-600 text-white font-bold shadow'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Create Market</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('retry');
-            setError(null);
-            setSuccessMsg(null);
-          }}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-            activeTab === 'retry'
-              ? 'bg-purple-600 text-white font-bold shadow'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>Retry Init</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('launch');
-            setError(null);
-            setSuccessMsg(null);
-          }}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-            activeTab === 'launch'
-              ? 'bg-purple-600 text-white font-bold shadow'
-              : 'text-zinc-400 hover:text-white'
-          }`}
-        >
-          <Rocket className="w-3.5 h-3.5" />
-          <span>Launch Market</span>
-        </button>
+            setLastCreatedId(null);
+          }} />
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-start gap-2"
-        >
-          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span>{error}</span>
+        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-400">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{error}</span>
         </div>
       )}
-
       {successMsg && (
-        <div
-          role="status"
-          className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex flex-col gap-1.5"
-        >
-          <div className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-            <span>{successMsg}</span>
-          </div>
+        <div role="status" className="mb-4 space-y-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-400">
+          <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 shrink-0" /><span>{successMsg}</span></div>
           {lastCreatedId && (
-            <div className="flex items-center justify-between bg-black/40 px-2.5 py-1.5 rounded-lg font-mono text-[11px] text-zinc-300">
-              <span className="truncate mr-2">Market ID: {lastCreatedId}</span>
-              <button
-                type="button"
-                onClick={() => handleCopyId(lastCreatedId)}
-                className="flex items-center gap-1 text-purple-300 hover:text-purple-200 cursor-pointer"
-              >
-                {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate font-mono text-zinc-300">{lastCreatedId}</span>
+              <Button type="button" size="sm" variant="ghost" onClick={() => handleCopyId(lastCreatedId)} className="gap-1">
+                {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Copied' : 'Copy ID'}
+              </Button>
             </div>
           )}
         </div>
       )}
 
-      {/* Create Market Tab */}
       {activeTab === 'create' && (
-        <form onSubmit={handleCreateMarket} className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-zinc-400 uppercase font-mono">
-              Spot Feed Presets
-            </span>
-            <div className="flex gap-1.5">
-              {(['SOL', 'BTC', 'ETH'] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => loadPreset(p)}
-                  className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-zinc-300 border border-white/10 cursor-pointer transition-colors"
-                >
-                  {p}-USDC
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={compact ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+        <form onSubmit={handleCreateMarket} className="space-y-5" onInvalidCapture={(e) => {
+          const details = (e.target as HTMLElement).closest('details');
+          if (details) details.open = true;
+        }}>
+          <fieldset disabled={loading} className="min-w-0 space-y-5">
             <div>
-              <label className="block text-[11px] text-zinc-400 mb-1 font-mono">Market Slug</label>
-              <input
-                type="text"
-                required
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                placeholder="SOL-USDC"
-                className="w-full bg-[#0d0e14] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1 font-mono">
-                Market Symbol (WS topic)
-              </label>
-              <input
-                type="text"
-                required
-                value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
-                placeholder="SOL_USDC"
-                pattern="[A-Za-z0-9_-]+"
-                className="w-full bg-[#0d0e14] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-zinc-400 mb-1 font-mono">Image URL</label>
-            <input
-              type="url"
-              required
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="https://..."
-              className="w-full bg-[#0d0e14] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-            />
-          </div>
-
-          {/* Multi-Exchange Spot Feeds */}
-          <div className="rounded-xl border border-white/10 bg-[#0d0e14] p-3 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-mono uppercase text-zinc-300 font-semibold">
-                  Index Price Spot Feeds
-                </div>
-                <div className="text-[10px] text-zinc-500">
-                  Binance &amp; Backpack spot pairs. Weights must sum strictly to 100%.
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                    weightSumValid
-                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                      : 'bg-red-500/15 text-red-400 border-red-500/30'
-                  }`}
-                >
-                  Sum: {totalWeight}%
-                </span>
-                {feeds.length < 2 && (
-                  <button
-                    type="button"
-                    onClick={addFeedRow}
-                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[10px] font-mono text-white flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    Add Feed
-                  </button>
-                )}
+              <span className="mb-2 block text-xs text-zinc-400">Market preset</span>
+              <div className="grid grid-cols-3 gap-2">
+                {(['SOL', 'BTC', 'ETH'] as const).map((preset) => (
+                  <Button key={preset} type="button" variant={selectedPreset === preset ? 'secondary' : 'outline'}
+                    aria-pressed={selectedPreset === preset} className="px-2 text-xs" onClick={() => loadPreset(preset)}>{preset}-USDC</Button>
+                ))}
               </div>
             </div>
 
-            {feeds.map((feed, idx) => (
-              <div
-                key={`${feed.exchange}-${idx}`}
-                className="rounded-lg border border-white/10 bg-[#141620] p-2.5 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-1">
-                    <select
-                      value={feed.exchange}
-                      onChange={(e) =>
-                        updateFeed(idx, { exchange: e.target.value as ExchangeId })
-                      }
-                      className="bg-[#0d0e14] border border-white/10 rounded-md px-2 py-1.5 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-                    >
-                      <option value="binance">Binance Spot</option>
-                      <option value="backpack">Backpack Spot</option>
-                    </select>
-                    <div className="flex items-center gap-1">
-                      <label className="text-[10px] font-mono text-zinc-400">Weight</label>
-                      <input
-                        type="number"
-                        min="0.01"
-                        max="100"
-                        step="any"
-                        required
-                        value={feed.weight}
-                        onChange={(e) =>
-                          updateFeed(idx, { weight: parseFloat(e.target.value) || 0 })
-                        }
-                        className="w-20 bg-[#0d0e14] border border-white/10 rounded-md px-2 py-1.5 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-                      />
-                      <span className="text-[10px] font-mono text-zinc-500">%</span>
+            <div>
+              <label htmlFor="market-slug" className="mb-2 block text-xs text-zinc-400">Market name</label>
+              <Input id="market-slug" required value={slug} placeholder="SOL-USDC"
+                onChange={(e) => { setSlug(e.target.value); setSelectedPreset(null); }} />
+            </div>
+
+            <section className="space-y-3" aria-labelledby="feed-heading">
+              <div className="flex items-center justify-between gap-2">
+                <h3 id="feed-heading" className="text-sm font-medium">Price feeds</h3>
+                <span className={`text-xs ${weightSumValid ? 'text-zinc-400' : 'text-red-400'}`}>{Number(totalWeight.toFixed(2))}% total</span>
+              </div>
+              {feeds.map((feed, idx) => (
+                <div key={idx} className="space-y-2 rounded-xl border border-white/10 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <SelectMenu aria-label={`Price feed ${idx + 1} exchange`} value={feed.exchange} disabled={loading}
+                      onChange={(e) => updateFeed(idx, { exchange: e.target.value as ExchangeId })}>
+                      <option value="binance">Binance</option>
+                      <option value="backpack">Backpack</option>
+                    </SelectMenu>
+                    <div className="flex items-center gap-1.5">
+                      <Input type="number" aria-label={`Price feed ${idx + 1} weight (%)`} min="0.01" max="100" step="any" required
+                        value={feed.weight} onChange={(e) => updateFeed(idx, { weight: parseFloat(e.target.value) || 0 })}
+                        className="w-20 text-right" />
+                      <span className="text-xs text-zinc-400">%</span>
+                      {feeds.length > 1 && (
+                        <Button type="button" size="icon" variant="ghost" aria-label={`Remove price feed ${idx + 1}`}
+                          onClick={() => removeFeedRow(idx)}><Trash2 size={15} /></Button>
+                      )}
                     </div>
                   </div>
-                  {feeds.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeFeedRow(idx)}
-                      className="p-1 text-zinc-500 hover:text-red-400 transition-colors cursor-pointer"
-                      title="Remove feed"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <WakeSlider value={feed.weight} min={1} max={100}
+                    label={`Price feed ${idx + 1} weight`} onChange={(weight) => updateFeed(idx, { weight })} />
                 </div>
+              ))}
+              {!weightSumValid && <p className="text-xs text-red-400">Feed weights must add up to 100%.</p>}
+              {feeds.length < 2 && (
+                <Button type="button" variant="ghost" size="sm" onClick={addFeedRow} className="gap-1.5"><Plus size={14} />Add feed</Button>
+              )}
+            </section>
 
+            <details className="rounded-xl border border-white/10 p-3">
+              <summary className="cursor-pointer text-xs text-zinc-400">Advanced settings</summary>
+              <div className="mt-4 space-y-4">
                 <div>
-                  <label className="block text-[10px] text-zinc-400 mb-1 font-mono">
-                    Spot HTTPS Endpoint ({EXCHANGE_FEED_SPECS[feed.exchange].httpPathPrefixes.join(' | ')})
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    value={feed.httpsURL}
-                    onChange={(e) => updateFeed(idx, { httpsURL: e.target.value })}
-                    className="w-full bg-[#0d0e14] border border-white/10 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-white outline-none focus:border-purple-500/50"
-                  />
+                  <label htmlFor="market-symbol" className="mb-2 block text-xs text-zinc-400">Market symbol</label>
+                  <Input id="market-symbol" required pattern="[A-Za-z0-9_-]+" value={symbol}
+                    onChange={(e) => { setSymbol(e.target.value); setSelectedPreset(null); }} />
                 </div>
-
                 <div>
-                  <label className="block text-[10px] text-zinc-400 mb-1 font-mono">
-                    Spot WebSocket Endpoint
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={feed.wssURL}
-                    onChange={(e) => updateFeed(idx, { wssURL: e.target.value })}
-                    className="w-full bg-[#0d0e14] border border-white/10 rounded-md px-2.5 py-1.5 text-[11px] font-mono text-white outline-none focus:border-purple-500/50"
-                  />
+                  <label htmlFor="market-image" className="mb-2 block text-xs text-zinc-400">Image URL</label>
+                  <Input id="market-image" type="url" required value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />
                 </div>
+                {feeds.map((feed, idx) => (
+                  <div key={idx} className="space-y-3 border-t border-white/10 pt-3">
+                    <h4 className="text-xs font-medium">{EXCHANGE_FEED_SPECS[feed.exchange].name}</h4>
+                    <div>
+                      <label htmlFor={`feed-http-${idx}`} className="mb-2 block text-xs text-zinc-400">HTTPS URL</label>
+                      <Input id={`feed-http-${idx}`} type="url" required value={feed.httpsURL}
+                        onChange={(e) => updateFeed(idx, { httpsURL: e.target.value })} />
+                    </div>
+                    <div>
+                      <label htmlFor={`feed-ws-${idx}`} className="mb-2 block text-xs text-zinc-400">WebSocket URL</label>
+                      <Input id={`feed-ws-${idx}`} required value={feed.wssURL}
+                        onChange={(e) => updateFeed(idx, { wssURL: e.target.value })} />
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading || !weightSumValid}
-            className="w-full py-2.5 mt-1 rounded-xl font-bold text-xs bg-purple-600 hover:bg-purple-500 text-white transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {loading ? 'Creating Market in Engine...' : 'Create Market (POST /admin/market)'}
-          </button>
+            </details>
+          </fieldset>
+          <Button type="submit" disabled={loading || !weightSumValid} className="w-full">
+            {loading ? 'Creating market...' : 'Create market'}
+          </Button>
         </form>
       )}
 
-      {/* Retry / Launch Market Shared Selector */}
       {(activeTab === 'retry' || activeTab === 'launch') && (
-        <form
-          onSubmit={activeTab === 'retry' ? handleRetryMarket : handleLaunchMarket}
-          className="flex flex-col gap-3"
-        >
-          {catalogMarkets.length > 0 && (
-            <div>
-              <label className="block text-[11px] text-zinc-400 mb-1 font-mono">
-                Select Existing Market
-              </label>
-              <select
-                value={marketId}
-                onChange={(e) => setMarketId(e.target.value)}
-                className="w-full bg-[#0d0e14] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-              >
-                {catalogMarkets.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.symbol} ({m.slug}) — {m.id}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-[11px] text-zinc-400 mb-1 font-mono">
-              Market ID (UUID)
-            </label>
-            <input
-              type="text"
-              required
-              value={marketId}
-              onChange={(e) => setMarketId(e.target.value)}
-              placeholder="e.g. 6a546f30-22e0-4473-9a8d-04a11ffeec96"
-              className="w-full bg-[#0d0e14] border border-white/10 rounded-lg px-3 py-2 text-xs font-mono text-white outline-none focus:border-purple-500/50"
-            />
-          </div>
-
-          {activeTab === 'retry' ? (
-            <div className="text-[11px] text-zinc-400 bg-[#0d0e14] p-3 rounded-lg border border-white/5 font-mono">
-              POST /admin/market/:marketId/retry &rarr; Re-dispatches create_market with stored Postgres feeds to engine.
-            </div>
+        <form onSubmit={activeTab === 'retry' ? handleRetryMarket : handleLaunchMarket} className="space-y-4">
+          {catalogMarkets.length > 0 ? (
+            <>
+              <div>
+                <label htmlFor="existing-market" className="mb-2 block text-xs text-zinc-400">Market</label>
+                <SelectMenu id="existing-market" aria-label="Existing market" value={marketId} disabled={loading}
+                  onChange={(e) => setMarketId(e.target.value)} className="w-full">
+                  {catalogMarkets.map((market) => <option key={market.id} value={market.id}>{market.slug}</option>)}
+                </SelectMenu>
+              </div>
+              <details>
+                <summary className="cursor-pointer text-xs text-zinc-400">Enter market ID manually</summary>
+                <Input aria-label="Market ID" value={marketId} required disabled={loading} className="mt-3"
+                  onChange={(e) => setMarketId(e.target.value)} />
+              </details>
+            </>
           ) : (
-            <div className="text-[11px] text-zinc-400 bg-[#0d0e14] p-3 rounded-lg border border-white/5 space-y-1">
-              <div className="font-semibold text-white">Launch Sequence:</div>
-              <div>1. Re-initializes the market orderbook &amp; feeds in engine.</div>
-              <div>2. Syncs Postgres user balances via onramp commands for uninitialized users.</div>
-              <div>3. Opens orderbook for live matching once oracle ticks arrive.</div>
+            <div>
+              <label htmlFor="market-id" className="mb-2 block text-xs text-zinc-400">Market ID</label>
+              <Input id="market-id" required value={marketId} disabled={loading}
+                onChange={(e) => setMarketId(e.target.value)} placeholder="Enter market ID" />
             </div>
           )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className={`w-full py-2.5 mt-1 rounded-xl font-bold text-xs transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer ${
-              activeTab === 'launch'
-                ? 'bg-emerald-400 hover:bg-emerald-300 text-black'
-                : 'bg-purple-600 hover:bg-purple-500 text-white'
-            }`}
-          >
-            {loading
-              ? activeTab === 'retry'
-                ? 'Retrying Initialization...'
-                : 'Launching Market...'
-              : activeTab === 'retry'
-              ? 'Retry Initialization'
-              : 'Launch Market & Seed Balances'}
-          </button>
+          {activeTab === 'launch' && <p className="text-xs text-zinc-400">Launch this market and initialize user balances.</p>}
+          <Button type="submit" disabled={loading} className="w-full">
+            {loading ? activeTab === 'retry' ? 'Retrying setup...' : 'Launching market...' : tabLabels[activeTab]}
+          </Button>
         </form>
       )}
     </div>

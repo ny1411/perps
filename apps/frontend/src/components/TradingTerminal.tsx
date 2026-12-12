@@ -1,3 +1,4 @@
+import { notify } from "./ui/interactions";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   computeHyperliquidRisk,
@@ -454,6 +455,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
       throw new Error('No resting liquidity within ±2.5% mark price bound to close position.');
     }
 
+    notify(res.message || 'Close order submitted', 'success');
     await loadRiskAndPositions();
   };
 
@@ -466,7 +468,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   );
 
   return (
-    <div className="flex flex-col min-h-screen md:h-screen w-screen bg-[#0a0b0e] text-white md:overflow-hidden font-sans">
+    <div className="terminal-shell flex flex-col min-h-screen md:h-screen w-screen bg-[#0a0b0e] text-white md:overflow-hidden font-sans">
       <Header
         currentMarket={currentMarket}
         availableMarkets={markets}
@@ -486,8 +488,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
 
       {marketsLoaded && markets.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-md rounded-2xl border border-white/10 bg-[#121318] p-8 space-y-4">
-            <div className="w-12 h-12 rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 flex items-center justify-center mx-auto">
+          <div className="max-w-md rounded-2xl border border-white/10 bg-[#161616] p-8 space-y-4">
+            <div className="w-12 h-12 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center mx-auto">
               <ShieldAlert className="w-6 h-6" />
             </div>
             <h2 className="text-lg font-bold">No Markets Initialized Yet</h2>
@@ -501,7 +503,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
                 <button
                   type="button"
                   onClick={() => setAdminModalOpen(true)}
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
                 >
                   Open Market Control
                 </button>

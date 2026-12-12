@@ -12,7 +12,7 @@ function Badge({ className, variant = 'default', ...props }: BadgeProps) {
     outline: 'border border-white/20 text-white',
     success: 'bg-[#00c087]/15 text-[#00c087] border-[#00c087]/20',
     destructive: 'bg-[#f6465d]/15 text-[#f6465d] border-[#f6465d]/20',
-    purple: 'bg-purple-500/15 text-purple-400 border-purple-500/20',
+    purple: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20',
   };
 
   return (

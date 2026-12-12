@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { MarketCards } from './MarketCards';
+import { MatrixFooter, AssetSwap } from '../ui/interactions';
 import { BackpackSidebar } from './BackpackSidebar';
 import { BackpackHeader } from './BackpackHeader';
 import { MarketsTable } from './MarketsTable';
@@ -326,7 +328,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#000000] text-white flex select-none overflow-x-hidden font-sans">
+    <div className="min-h-screen bg-[#000000] text-white flex  overflow-x-hidden font-sans">
       <BackpackSidebar
         currentTab={currentTab}
         onSelectTab={(tab) => {
@@ -363,7 +365,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
           onNavigateToLanding={() => go('/')}
         />
 
-        <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
+        <main className="dashboard-main flex-1 p-4 sm:p-6 overflow-y-auto">
           <div className="max-w-[1440px] mx-auto flex flex-col gap-6">
             <motion.div
               initial={{ opacity: 0, y: 10 }}
@@ -371,6 +373,8 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
               transition={{ duration: 0.25 }}
               className="flex flex-col gap-6 min-w-0"
             >
+              <div className="dashboard-welcome"><div><span className="eyebrow muted">YOUR WORKSPACE</span><h1>Good to see you{username ? `, ${username}` : '' }<span className="brand-dot">.</span></h1><p>Your markets. Your positions. Your next move.</p></div><span>{new Intl.DateTimeFormat('en', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())}</span></div>
+              <MarketCards markets={markets} onSelect={handleSelectMarket} onRefresh={fetchDashboardData} />
               {token && (
                 <AccountOverviewBanner
                   balance={balance}
@@ -391,19 +395,13 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   {/* Open Positions + Insurance Fund Summary Grid */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                     {/* Open Positions Preview */}
-                    <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#121318] p-5 flex flex-col justify-between">
+                    <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#161616] p-5 flex flex-col justify-between">
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-2">
                           <Layers className="w-4 h-4 text-zinc-400" />
                           <h2 className="text-sm font-bold text-white">Open Positions</h2>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setCurrentTab('risk')}
-                          className="text-xs text-[#8e8e8e] hover:text-white cursor-pointer"
-                        >
-                          Risk &amp; Liquidations →
-                        </button>
+
                       </div>
 
                       {positions.length === 0 ? (
@@ -468,7 +466,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                     </div>
 
                     {/* Insurance Fund Summary */}
-                    <div className="lg:col-span-5 rounded-2xl border border-white/10 bg-[#121318] p-5 flex flex-col justify-between">
+                    <div className="lg:col-span-5 rounded-2xl border border-white/10 bg-[#161616] p-5 flex flex-col justify-between">
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-2">
                           <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -490,7 +488,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                         </div>
                       ) : (
                         <div className="grid grid-cols-2 gap-3 font-mono text-xs">
-                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                             <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                               Balance
                             </div>
@@ -498,7 +496,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                               {formatUsd(Number(insuranceFund.balance))}
                             </div>
                           </div>
-                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                             <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                               High-Water Mark
                             </div>
@@ -506,7 +504,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                               {formatUsd(Number(insuranceFund.highWaterMark))}
                             </div>
                           </div>
-                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                             <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                               Fee Inflows
                             </div>
@@ -514,7 +512,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                               {formatUsd(Number(insuranceFund.totalTradingFeeInflows))}
                             </div>
                           </div>
-                          <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                          <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                             <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                               Liq / ADL Counts
                             </div>
@@ -560,7 +558,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   <div>
                     <h1 className="text-2xl font-bold tracking-tight text-white">Markets</h1>
                     <p className="text-xs text-[#8e8e8e] mt-1">
-                      Live perpetual markets indexed from PostgreSQL with real-time WebSocket mark &amp; index pricing.
+                      Discover perpetual markets with live prices, funding rates, and clear leverage limits.
                     </p>
                   </div>
                   <MarketsTable
@@ -580,7 +578,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                         Risk, Insurance Fund &amp; Liquidations
                       </h1>
                       <p className="text-xs text-[#8e8e8e] mt-1">
-                        Live data from /positions/open, /risk/insurance-fund, and /risk/liquidations.
+                        Monitor your positions, margin health, and liquidation history.
                       </p>
                     </div>
                     <button
@@ -603,7 +601,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   )}
 
                   {/* Insurance Fund Detail */}
-                  <div className="rounded-2xl border border-white/10 bg-[#121318] p-5">
+                  <div className="rounded-2xl border border-white/10 bg-[#161616] p-5">
                     <h2 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-emerald-400" />
                       Global Insurance Fund
@@ -612,7 +610,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                       <p className="text-xs text-[#8e8e8e]">Insurance fund data unavailable.</p>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             Balance
                           </div>
@@ -620,7 +618,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {formatUsd(Number(insuranceFund.balance))}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             High-Water Mark
                           </div>
@@ -628,7 +626,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {formatUsd(Number(insuranceFund.highWaterMark))}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             ADL Floor
                           </div>
@@ -636,7 +634,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {(Number(insuranceFund.adlThresholdRatio) * 100).toFixed(0)}% HWM
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             Backstop Vault Positions
                           </div>
@@ -644,7 +642,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {insuranceFund.vaultPositionCount}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             Trading Fee Inflows
                           </div>
@@ -652,7 +650,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {formatUsd(Number(insuranceFund.totalTradingFeeInflows))}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             Liquidation Fees
                           </div>
@@ -660,7 +658,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {formatUsd(Number(insuranceFund.totalLiquidationFees))}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             Bankruptcy Surpluses
                           </div>
@@ -668,7 +666,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                             {formatUsd(Number(insuranceFund.totalBankruptcySurpluses))}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#0d0e14] border border-white/5 p-3">
+                        <div className="rounded-xl bg-[#1b1b1b] border border-white/5 p-3">
                           <div className="text-[10px] text-[#8e8e8e] font-sans uppercase">
                             Bad Debt Paid / ADL Offset
                           </div>
@@ -682,7 +680,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   </div>
 
                   {/* Open Positions */}
-                  <div className="rounded-2xl border border-white/10 bg-[#121318] p-5">
+                  <div className="rounded-2xl border border-white/10 bg-[#161616] p-5">
                     <h2 className="text-sm font-bold text-white mb-3">
                       Open Positions ({positions.length})
                     </h2>
@@ -752,7 +750,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   </div>
 
                   {/* Liquidations History */}
-                  <div className="rounded-2xl border border-white/10 bg-[#121318] p-5">
+                  <div className="rounded-2xl border border-white/10 bg-[#161616] p-5">
                     <h2 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber-400" />
                       Your Liquidation &amp; ADL History ({liquidations.length})
@@ -812,6 +810,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
               )}
             </motion.div>
           </div>
+          <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4"><AssetSwap markets={markets} onTrade={handleSelectMarket} /><div className="lg:col-span-2 rounded-2xl border border-white/10 bg-[#161616] p-6 flex flex-col justify-center"><span className="eyebrow green">TRADE WITH INTENTION</span><h2 className="text-2xl tracking-tight mt-3 mb-2">A clear view of every position.</h2><p className="text-xs text-zinc-400 leading-relaxed">Keep an eye on margin, funding, and liquidation prices before making your next move.</p></div></div><MatrixFooter/>
         </main>
       </div>
 

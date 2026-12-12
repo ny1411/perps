@@ -19,7 +19,7 @@ const TICKER_ITEMS: HeroTickerItem[] = [
 
 export const HeroMarketCard: React.FC = () => {
   return (
-    <div className="rounded-3xl bg-[#121318] border border-white/10 p-5 sm:p-6 shadow-xl relative overflow-hidden select-none">
+    <div className="rounded-3xl bg-[#161616] border border-white/10 p-5 sm:p-6 shadow-xl relative overflow-hidden ">
       {/* Upper Grid: Left Story + Right Comparative Graph */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         {/* Left Story Column */}
@@ -29,7 +29,7 @@ export const HeroMarketCard: React.FC = () => {
             <div className="flex items-center gap-2 mb-3">
               <span className="text-xs text-[#8e8e8e] font-medium">Saturday, November 14</span>
               <span className="text-[#8e8e8e]">·</span>
-              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-400 text-[11px] font-semibold">
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">
                 <Clock className="w-3 h-3" />
                 <span>Weekend Market</span>
               </div>

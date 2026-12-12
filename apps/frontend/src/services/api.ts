@@ -666,6 +666,8 @@ export async function apiCreateOrder(
     message: string;
     orderId?: string;
     initialMargin?: string;
+    orderStatus?: 'Open' | 'PartiallyFilled' | 'Filled' | 'Closed';
+    filledQty?: string;
     remainingQty?: string;
   }>('/orders', {
     onPending,

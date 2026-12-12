@@ -18,9 +18,13 @@ export function operationResponse(command: ToEngine, reply: EngineReply) {
 			message: partial
 				? 'Order accepted, but not filled completely'
 				: isZero(filled)
-					? 'Order did not complete'
+					? reply.result.status === 'Open'
+						? 'Order placed, waiting for a matching order'
+						: 'No quantity filled; order closed without execution'
 					: 'Order filled completely',
 			orderId: reply.orderId,
+			orderStatus: reply.result.status,
+			filledQty: filled,
 			initialMargin: reply.initialMargin,
 			remainingQty: differenceOf(command.qty, filled),
 		};

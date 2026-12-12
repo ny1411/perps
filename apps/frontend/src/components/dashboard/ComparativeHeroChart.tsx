@@ -182,7 +182,7 @@ export const ComparativeHeroChart: React.FC = () => {
       </div>
 
       {/* SVG Chart */}
-      <div className="relative w-full flex-1 min-h-[160px] select-none mt-2">
+      <div className="relative w-full flex-1 min-h-[160px]  mt-2">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-full overflow-visible"

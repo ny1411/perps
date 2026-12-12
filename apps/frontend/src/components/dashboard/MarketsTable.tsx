@@ -63,9 +63,9 @@ export const MarketsTable: React.FC<MarketsTableProps> = ({
   };
 
   return (
-    <section className="flex flex-col gap-4 select-none">
+    <section className="flex flex-col gap-4 ">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center bg-[#16171d] rounded-full p-1 border border-white/10 text-xs font-medium">
+        <div className="flex items-center bg-[#1c1c1c] rounded-full p-1 border border-white/10 text-xs font-medium">
           <button
             type="button"
             onClick={() => setFilterTab('all')}
@@ -108,15 +108,15 @@ export const MarketsTable: React.FC<MarketsTableProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter markets..."
-            className="w-full bg-[#16171d] text-white text-xs pl-8 pr-3 py-1.5 rounded-full border border-white/10 placeholder:text-[#8e8e8e] focus:outline-none focus:border-white/30"
+            className="w-full bg-[#1c1c1c] text-white text-xs pl-8 pr-3 py-1.5 rounded-full border border-white/10 placeholder:text-[#8e8e8e] focus:outline-none focus:border-white/30"
           />
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-white/10 bg-[#121318] shadow-lg">
+      <div className="overflow-x-auto rounded-2xl border border-white/10 bg-[#161616] shadow-lg">
         {markets.length === 0 ? (
           <div className="py-12 px-6 text-center flex flex-col items-center gap-3">
-            <ShieldAlert className="w-8 h-8 text-purple-400 opacity-80" />
+            <ShieldAlert className="w-8 h-8 text-emerald-400 opacity-80" />
             <div className="text-sm font-semibold text-white">No Markets Configured Yet</div>
             <p className="text-xs text-[#8e8e8e] max-w-md">
               {isAdmin && onOpenAdmin
@@ -140,7 +140,7 @@ export const MarketsTable: React.FC<MarketsTableProps> = ({
         ) : (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-white/10 bg-[#16171d]/60 text-[#8e8e8e] uppercase tracking-wider text-[11px] font-semibold">
+              <tr className="border-b border-white/10 bg-[#1c1c1c]/60 text-[#8e8e8e] uppercase tracking-wider text-[11px] font-semibold">
                 <th className="py-3 px-4 w-10 text-center">★</th>
                 <th
                   onClick={() => handleSort('symbol')}

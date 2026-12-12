@@ -1,3 +1,4 @@
+import { notify } from "./ui/interactions";
 import React, { useState } from 'react';
 import {
   formatPrice,
@@ -73,8 +74,10 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
     try {
       await apiCancelOrder(token, marketId, orderId, () => setActionError('Operation is pending'));
       setActionError(null);
+      notify('Order cancelled', 'success');
       onCancelOrder(orderId);
     } catch (error: any) {
+      notify(error?.message || 'Unable to cancel this order.', 'error');
       setActionError(error?.message || 'Unable to cancel this order.');
     } finally {
       setCancellingOrderId(null);
@@ -94,7 +97,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0a0b0f] border-t border-white/10 select-none text-xs">
+    <div className="positions-panel flex flex-col h-full w-full bg-[#0a0b0f] border-t border-white/10  text-xs">
       {/* Tab Navigation */}
       <div className="flex items-center justify-between gap-2 px-3 border-b border-white/10 bg-[#0f1118] overflow-x-auto">
         <div className="flex items-center gap-1 whitespace-nowrap">
@@ -103,7 +106,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             onClick={() => setActiveTab('positions')}
             className={`py-2 px-3 border-b-2 font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'positions'
-                ? 'border-white text-white font-semibold'
+                ? 'tab-selected text-white font-semibold'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -118,7 +121,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             onClick={() => setActiveTab('orders')}
             className={`py-2 px-3 border-b-2 font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'orders'
-                ? 'border-white text-white font-semibold'
+                ? 'tab-selected text-white font-semibold'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -133,7 +136,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             onClick={() => setActiveTab('liquidations')}
             className={`py-2 px-3 border-b-2 font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'liquidations'
-                ? 'border-white text-white font-semibold'
+                ? 'tab-selected text-white font-semibold'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -148,7 +151,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             onClick={() => setActiveTab('insurance')}
             className={`py-2 px-3 border-b-2 font-medium transition-all cursor-pointer ${
               activeTab === 'insurance'
-                ? 'border-white text-white font-semibold'
+                ? 'tab-selected text-white font-semibold'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -160,7 +163,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             onClick={() => setActiveTab('balances')}
             className={`py-2 px-3 border-b-2 font-medium transition-all cursor-pointer ${
               activeTab === 'balances'
-                ? 'border-white text-white font-semibold'
+                ? 'tab-selected text-white font-semibold'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -172,7 +175,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             onClick={() => setActiveTab('history')}
             className={`py-2 px-3 border-b-2 font-medium transition-all cursor-pointer ${
               activeTab === 'history'
-                ? 'border-white text-white font-semibold'
+                ? 'tab-selected text-white font-semibold'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -358,7 +361,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
                             onClick={() => handleCancel(ord.marketId, ord.id)}
                             aria-label={`Cancel ${ord.symbol} order`}
                             className="text-zinc-400 hover:text-red-400 transition-colors p-1 disabled:opacity-40 cursor-pointer"
-                            title="Cancel Order (DELETE /orders)"
+                            title="Cancel order"
                           >
                             <XCircle className="w-4 h-4" />
                           </button>

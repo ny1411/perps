@@ -62,7 +62,7 @@ const GAINERS: MoverItem[] = [
     price: '$182.45',
     change: 4.82,
     sparkline: [173.8, 175.2, 178.4, 176.9, 180.2, 181.5, 182.45],
-    logoBg: 'bg-purple-950 text-purple-400 border border-purple-700/40',
+    logoBg: 'bg-purple-950 text-emerald-400 border border-purple-700/40',
     logoText: 'S',
   },
 ];
@@ -129,12 +129,12 @@ export const MoversSection: React.FC<MoversSectionProps> = ({ onSelectMarket }) 
   const items = tab === 'gainers' ? GAINERS : LOSERS;
 
   return (
-    <section className="flex flex-col gap-3 select-none">
+    <section className="flex flex-col gap-3 ">
       {/* Header with Title & Gainers/Losers Toggle */}
       <div className="flex items-center justify-between">
         <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">Movers</h2>
 
-        <div className="flex items-center bg-[#16171d] rounded-full p-0.5 border border-white/10 text-xs">
+        <div className="flex items-center bg-[#1c1c1c] rounded-full p-0.5 border border-white/10 text-xs">
           <button
             type="button"
             onClick={() => setTab('gainers')}
@@ -171,7 +171,7 @@ export const MoversSection: React.FC<MoversSectionProps> = ({ onSelectMarket }) 
                   whileHover={{ y: -3, scale: 1.01 }}
                   transition={{ duration: 0.2 }}
                   onClick={() => onSelectMarket(item.symbol)}
-                  className="rounded-2xl bg-[#121318] border border-white/10 p-3.5 flex flex-col justify-between cursor-pointer group hover:border-white/20 transition-all shadow-md overflow-hidden"
+                  className="rounded-2xl bg-[#161616] border border-white/10 p-3.5 flex flex-col justify-between cursor-pointer group hover:border-white/20 transition-all shadow-md overflow-hidden"
                 >
                   {/* Top info */}
                   <div className="flex items-center gap-2 mb-2">

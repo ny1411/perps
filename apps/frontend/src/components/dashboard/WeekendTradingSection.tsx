@@ -62,7 +62,7 @@ interface WeekendTradingSectionProps {
 
 export const WeekendTradingSection: React.FC<WeekendTradingSectionProps> = ({ onSelectMarket }) => {
   return (
-    <section className="flex flex-col gap-3 select-none">
+    <section className="flex flex-col gap-3 ">
       <div className="flex items-center justify-between">
         <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">Weekend Trading</h2>
       </div>
@@ -76,7 +76,7 @@ export const WeekendTradingSection: React.FC<WeekendTradingSectionProps> = ({ on
               whileHover={{ y: -3, scale: 1.01 }}
               transition={{ duration: 0.2 }}
               onClick={() => onSelectMarket(item.symbol)}
-              className="relative overflow-hidden rounded-2xl bg-[#121318] border border-white/10 p-4 flex flex-col justify-between cursor-pointer group hover:border-white/20 transition-all shadow-lg"
+              className="relative overflow-hidden rounded-2xl bg-[#161616] border border-white/10 p-4 flex flex-col justify-between cursor-pointer group hover:border-white/20 transition-all shadow-lg"
             >
               {/* Top row: Logo + Name & Symbol */}
               <div className="flex items-center gap-2.5 mb-3">

@@ -1,3 +1,5 @@
+import { AnimatedInput } from "./ui/interactions";
+import { PendingLabel } from './ui/interactions';
 import React, { useState, useEffect } from 'react';
 import { apiSignIn, apiSignUp, decodeJwt } from '../services/api';
 import { X, Lock, Mail, User, AlertCircle, CheckCircle, ShieldCheck } from 'lucide-react';
@@ -79,12 +81,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md select-none font-sans">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md  font-sans">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-title"
-        className="relative w-full max-w-sm bg-[#141620] border border-white/10 rounded-2xl p-6 shadow-2xl text-white"
+        className="modal-shell relative w-full max-w-sm bg-[#171717] border border-white/10 rounded-2xl p-6 shadow-2xl text-white"
       >
         {/* Close Button */}
         <button
@@ -118,7 +120,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {/* Tab Toggle */}
-        <div className="grid grid-cols-2 gap-1 p-1 bg-[#0d0e14] rounded-lg mb-4 border border-white/5 text-xs">
+        <div className="grid grid-cols-2 gap-1 p-1 bg-[#1b1b1b] rounded-lg mb-4 border border-white/5 text-xs">
           <button
             type="button"
             onClick={() => {
@@ -166,7 +168,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-              <input
+              <AnimatedInput
                 type="text"
                 id="auth-username"
                 autoComplete="username"
@@ -174,7 +176,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="trader"
-                className="w-full bg-[#0d0e14] border border-white/10 focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-xs text-white outline-none font-sans"
+                className="w-full bg-[#1b1b1b] border border-white/10 focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-xs text-white outline-none font-sans"
               />
             </div>
           </div>
@@ -186,7 +188,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-                <input
+                <AnimatedInput
                   type="email"
                   id="auth-email"
                   autoComplete="email"
@@ -194,7 +196,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="trader@example.com"
-                  className="w-full bg-[#0d0e14] border border-white/10 focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-xs text-white outline-none font-sans"
+                  className="w-full bg-[#1b1b1b] border border-white/10 focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-xs text-white outline-none font-sans"
                 />
               </div>
             </div>
@@ -206,7 +208,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-              <input
+              <AnimatedInput
                 type="password"
                 id="auth-password"
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
@@ -214,14 +216,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-[#0d0e14] border border-white/10 focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-xs text-white outline-none font-sans"
+                className="w-full bg-[#1b1b1b] border border-white/10 focus:border-white/30 rounded-lg pl-9 pr-3 py-2 text-xs text-white outline-none font-sans"
               />
             </div>
           </div>
 
-          <div className="text-[10px] text-zinc-500 font-mono mt-0.5">
-            Backend route: {mode === 'signin' ? 'POST /auth/signin' : 'POST /auth/signup'}
-          </div>
+
 
           <button
             type="submit"
@@ -229,7 +229,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             className="w-full py-2.5 mt-2 rounded-lg font-bold text-xs bg-white text-black hover:bg-zinc-200 transition-all shadow-md flex items-center justify-center gap-2"
           >
             {loading ? (
-              <span>Authenticating...</span>
+              <PendingLabel>Authenticating</PendingLabel>
             ) : mode === 'signin' ? (
               'Sign In'
             ) : (

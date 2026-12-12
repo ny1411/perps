@@ -27,6 +27,8 @@ out/
 build
 dist
 
+# AI Agents
+.agents
 
 # Debug
 npm-debug.log*

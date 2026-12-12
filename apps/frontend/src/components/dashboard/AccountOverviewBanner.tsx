@@ -1,3 +1,4 @@
+import { AnimatedNumber } from '../ui/interactions';
 import React from 'react';
 import { Plus, RefreshCw, ShieldCheck, User } from 'lucide-react';
 
@@ -29,7 +30,7 @@ export const AccountOverviewBanner: React.FC<AccountOverviewBannerProps> = ({
   const isPnlPositive = unrealizedPnl >= 0;
 
   return (
-    <div className="rounded-2xl bg-gradient-to-r from-[#16171d] via-[#121318] to-[#16171d] border border-white/10 p-4 sm:p-5 shadow-lg select-none">
+    <div className="rounded-2xl bg-gradient-to-r from-[#1c1c1c] via-[#161616] to-[#1c1c1c] border border-white/10 p-4 sm:p-5 shadow-lg ">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-6 sm:gap-8">
           <div className="flex flex-col">
@@ -37,7 +38,7 @@ export const AccountOverviewBanner: React.FC<AccountOverviewBannerProps> = ({
               Total Balance
             </span>
             <span className="text-lg sm:text-xl font-bold text-white tabular-nums tracking-tight mt-0.5">
-              ${balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+              $<AnimatedNumber value={balance} />{' '}
               <span className="text-xs text-[#8e8e8e] font-normal">USDC</span>
             </span>
           </div>
@@ -47,7 +48,7 @@ export const AccountOverviewBanner: React.FC<AccountOverviewBannerProps> = ({
               Available Margin
             </span>
             <span className="text-lg sm:text-xl font-bold text-emerald-400 tabular-nums tracking-tight mt-0.5">
-              ${availableMargin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+              $<AnimatedNumber value={availableMargin} />{' '}
               <span className="text-xs text-[#8e8e8e] font-normal">USDC</span>
             </span>
           </div>
@@ -57,7 +58,7 @@ export const AccountOverviewBanner: React.FC<AccountOverviewBannerProps> = ({
               Locked Margin
             </span>
             <span className="text-lg sm:text-xl font-bold text-zinc-200 tabular-nums tracking-tight mt-0.5">
-              ${lockedMargin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+              $<AnimatedNumber value={lockedMargin} />{' '}
               <span className="text-xs text-[#8e8e8e] font-normal">USDC</span>
             </span>
           </div>

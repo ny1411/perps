@@ -36,9 +36,9 @@ export const OrderBook: React.FC<OrderBookProps> = ({
   const oraclePaused = orderbook?.isOracleHealthy === false;
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#10121a] border-l border-white/10 select-none text-xs">
+    <div className="flex flex-col h-full w-full bg-[#161616] border-l border-white/10  text-xs">
       {/* Tabs */}
-      <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5 bg-[#141622]">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5 bg-[#1c1c1c]">
         <div className="flex items-center gap-1">
           <button
             type="button"
