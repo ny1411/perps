@@ -2,7 +2,6 @@ import { deserializeEngineMessage } from 'commons';
 import { client } from '../client';
 import { engineDetails } from './constants';
 import { executeAndCommit } from '../../recovery/processor';
-import { commitToRedis } from '../../recovery/journal';
 
 export async function readFromEngineQueue() {
 	const { ENGINE_STREAM_KEY, ENGINE_CONSUMER_GROUP, ENGINE_CONSUMER_NAME } =
@@ -22,7 +21,6 @@ export async function readFromEngineQueue() {
 				id: entry.id,
 				message: deserializeEngineMessage(entry.message),
 			},
-			commitToRedis,
 		);
 		await client.xAck(ENGINE_STREAM_KEY, ENGINE_CONSUMER_GROUP, entry.id);
 	}
