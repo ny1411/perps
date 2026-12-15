@@ -11,6 +11,7 @@ import { runMarketRiskEngine } from '../../domain/risk/liquidation';
 import { publisher } from '../../infrastructure/redis/client';
 import { publishTradeFills } from '../../infrastructure/redis/clientWebSocketsPublisher';
 import { Money } from '../../utils/money';
+import { processClientWebSocketBalanceMessage } from '../processClientWebSocketBalanceMessage';
 
 type UpdateMarket = Extract<ToEngine, { messageType: 'market_update' }> & {
 	loopbackId?: string;
@@ -91,5 +92,9 @@ export async function handleMarketUpdate(message: UpdateMarket) {
 			status: 'accepted',
 			balanceUpdates: JSON.stringify(balanceUpdates),
 		});
+
+		for (const userId in balanceUpdates) {
+			await processClientWebSocketBalanceMessage(userId);
+		}
 	}
 }

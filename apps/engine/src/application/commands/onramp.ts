@@ -1,8 +1,8 @@
 import type { ToEngine } from 'commons';
-
 import { Money } from '../../utils/money';
 import { balances } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
+import { processClientWebSocketBalanceMessage } from '../processClientWebSocketBalanceMessage';
 
 type OnrampMessage = Extract<ToEngine, { messageType: 'onramp' }> & {
 	loopbackId: string;
@@ -51,4 +51,6 @@ export async function handleOnramp(message: OnrampMessage) {
 		status: 'accepted',
 		balanceUpdates: JSON.stringify({ [message.userId]: totalBalance }),
 	});
+
+	await processClientWebSocketBalanceMessage(message.userId);
 }

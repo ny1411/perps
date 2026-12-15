@@ -20,6 +20,7 @@ import {
 import { runMarketRiskEngine } from '../../domain/risk/liquidation';
 import { publishTradeFills } from '../../infrastructure/redis/clientWebSocketsPublisher';
 import { publisher } from '../../infrastructure/redis/client';
+import { processClientWebSocketBalanceMessage } from '../processClientWebSocketBalanceMessage';
 
 type createOrderMessage = Extract<ToEngine, { messageType: 'create_order' }> & {
 	loopbackId: string;
@@ -230,6 +231,15 @@ export async function handleCreateOrder(message: createOrderMessage) {
 				balanceUpdates: JSON.stringify(balanceUpdates),
 			});
 
+			const affectedUserIds = new Set([
+				message.userId,
+				...Object.keys(balanceUpdates),
+			]);
+
+			for (const userId of affectedUserIds) {
+				await processClientWebSocketBalanceMessage(userId);
+			}
+
 			break;
 		}
 
@@ -306,6 +316,16 @@ export async function handleCreateOrder(message: createOrderMessage) {
 				result: JSON.stringify(result),
 				balanceUpdates: JSON.stringify(balanceUpdates),
 			});
+
+			const affectedUserIds = new Set([
+				message.userId,
+				...Object.keys(balanceUpdates),
+			]);
+
+			for (const userId of affectedUserIds) {
+				await processClientWebSocketBalanceMessage(userId);
+			}
+
 			break;
 		}
 

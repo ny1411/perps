@@ -1,5 +1,4 @@
 import {
-	sendBalanceDataToClientWebSocket,
 	sendMarketDataToClientWebSocket,
 } from './src/infrastructure/redis/clientWebSocketsPublisher';
 import { readFromEngineQueue } from './src/infrastructure/redis/engineQueue/readFromEngineQueue';
@@ -26,7 +25,6 @@ try {
 	await Promise.all([
 		readFromEngineQueue(),
 		sendMarketDataToClientWebSocket(),
-		sendBalanceDataToClientWebSocket(),
 	]);
 } catch (error) {
 	console.error('Engine stopped to preserve recovery consistency', error);

@@ -5,6 +5,7 @@ import type { Bid } from '../../domain/order.types';
 import { rejectOrder } from '../../utils/rejectOrder';
 import { balances, orderbooks } from '../../domain/orderbook';
 import { publisher } from '../../infrastructure/redis/client';
+import { processClientWebSocketBalanceMessage } from '../processClientWebSocketBalanceMessage';
 
 type cancelOrderMessage = Extract<ToEngine, { messageType: 'cancel_order' }> & {
 	loopbackId: string;
@@ -95,4 +96,6 @@ export async function handleCancelOrder(message: cancelOrderMessage) {
 		loopbackId: message.loopbackId,
 		status: 'accepted',
 	});
+
+	await processClientWebSocketBalanceMessage(message.userId);
 }
