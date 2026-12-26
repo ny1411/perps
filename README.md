@@ -44,4 +44,4 @@ bun run apps/engine/index.ts
 bun run apps/client-ws/index.ts
 ```
 
-See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for the end-to-end data flow, Redis stream contracts, and current implementation gaps.
+See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for the end-to-end data flow, Redis stream contracts, and current implementation gaps, and [deploy/README.md](deploy/README.md) for the NGINX and Docker Compose deployment flow.

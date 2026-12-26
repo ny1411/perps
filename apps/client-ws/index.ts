@@ -1,11 +1,21 @@
 import { createClient } from 'redis';
 import WebSocket, { WebSocketServer } from 'ws';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
+import {
+	createConnectionTracker,
+	createSocketMessageLimiter,
+	getClientIp,
+	MAX_TOPICS_PER_SOCKET,
+	MAX_WS_PAYLOAD_BYTES,
+} from './src/wsLimits';
 
 console.log('Web Socket Server started');
 
 const subscriptions = new Map<string, Set<WebSocket>>();
+const socketTopics = new WeakMap<WebSocket, Set<Topic>>();
 const authenticatedUsers = new WeakMap<WebSocket, string>();
+const connectionTracker = createConnectionTracker();
+const messageLimiter = createSocketMessageLimiter();
 
 type ClientMessage =
 	| { method: 'AUTH'; token: string; id?: number }
@@ -13,9 +23,16 @@ type ClientMessage =
 
 type Topic = `depth.${string}` | `trade.${string}` | 'balance';
 
-const wss = new WebSocketServer({ port: 8080 });
+const wss = new WebSocketServer({
+	port: 8080,
+	maxPayload: MAX_WS_PAYLOAD_BYTES,
+});
 
-const subscriber = await createClient()
+const redisOptions = process.env.REDIS_URL
+	? { url: process.env.REDIS_URL }
+	: undefined;
+
+const subscriber = await createClient(redisOptions)
 	.on('error', (error) => console.error('Client WS Redis error:', error))
 	.connect();
 
@@ -36,16 +53,31 @@ function send(ws: WebSocket, message: unknown) {
 	}
 }
 
-function subscribe(topic: Topic, ws: WebSocket) {
+function subscribe(topic: Topic, ws: WebSocket): boolean {
+	let subscribed = socketTopics.get(ws);
+	if (!subscribed) {
+		subscribed = new Set<Topic>();
+		socketTopics.set(ws, subscribed);
+	}
+
+	if (!subscribed.has(topic) && subscribed.size >= MAX_TOPICS_PER_SOCKET) {
+		return false;
+	}
+
+	subscribed.add(topic);
+
 	let sockets = subscriptions.get(topic);
 	if (!sockets) {
 		sockets = new Set<WebSocket>();
 		subscriptions.set(topic, sockets);
 	}
 	sockets.add(ws);
+	return true;
 }
 
 function unsubscribe(topic: Topic, ws: WebSocket) {
+	socketTopics.get(ws)?.delete(topic);
+
 	const sockets = subscriptions.get(topic);
 	if (!sockets) return;
 
@@ -54,10 +86,13 @@ function unsubscribe(topic: Topic, ws: WebSocket) {
 }
 
 function removeSocket(ws: WebSocket) {
-	for (const [topic, sockets] of subscriptions) {
+	for (const topic of socketTopics.get(ws) ?? []) {
+		const sockets = subscriptions.get(topic);
+		if (!sockets) continue;
 		sockets.delete(ws);
 		if (sockets.size === 0) subscriptions.delete(topic);
 	}
+	socketTopics.delete(ws);
 }
 
 function publishToSubscribers(
@@ -138,10 +173,22 @@ async function readFromEngineQueue() {
 }
 
 readFromEngineQueue();
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+	const clientIp = getClientIp(req.headers, req.socket.remoteAddress);
+	if (!connectionTracker.tryAcquire(clientIp)) {
+		send(ws, { type: 'error', message: 'Too many connections' });
+		ws.close(1008, 'Too many connections');
+		return;
+	}
+
 	send(ws, { type: 'connected' });
 
 	ws.on('message', (rawMessage) => {
+		if (!messageLimiter.allow(ws)) {
+			send(ws, { type: 'error', message: 'Rate limit exceeded' });
+			return;
+		}
+
 		let message: ClientMessage;
 
 		try {
@@ -214,7 +261,14 @@ wss.on('connection', (ws) => {
 			}
 
 			if (message.method === 'SUBSCRIBE') {
-				subscribe(topic, ws);
+				if (!subscribe(topic, ws)) {
+					send(ws, {
+						type: 'error',
+						id: message.id,
+						message: 'Subscription limit exceeded',
+					});
+					continue;
+				}
 			} else {
 				unsubscribe(topic, ws);
 			}
@@ -228,6 +282,7 @@ wss.on('connection', (ws) => {
 	});
 
 	ws.on('close', () => {
+		connectionTracker.release(clientIp);
 		removeSocket(ws);
 		authenticatedUsers.delete(ws);
 	});

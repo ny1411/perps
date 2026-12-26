@@ -1,8 +1,23 @@
 import type { OrderbookSnapshot, Trade, UserSnapshotEvent } from '../types/exchange';
 
-const DEFAULT_WS_URL =
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_WS_URL ||
-  'ws://localhost:8080';
+function resolveDefaultWsUrl(): string {
+  const configured = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_WS_URL;
+
+  if (!configured) {
+    return 'ws://localhost:8080';
+  }
+
+  // Allow relative paths such as "/ws" when deployed behind NGINX on the same host.
+  if (configured.startsWith('/') && typeof window !== 'undefined') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}${configured}`;
+  }
+
+  return configured;
+}
+
+const DEFAULT_WS_URL = resolveDefaultWsUrl();
 
 function parseOptionalNumber(value: unknown): number | null {
   if (value == null || value === '') return null;

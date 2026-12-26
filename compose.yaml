@@ -1,0 +1,142 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-perps}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-perps}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Build the shared Bun image once and run Prisma migrations before services start.
+  migrate:
+    image: perps-bun:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.bun
+    working_dir: /app/packages/db
+    command: ["bunx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/perps}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  engine:
+    image: perps-bun:latest
+    pull_policy: never
+    working_dir: /app/apps/engine
+    command: ["bun", "run", "index.ts"]
+    restart: unless-stopped
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      SNAPSHOT_VERSION: ${SNAPSHOT_VERSION:-v1}
+    volumes:
+      - engine_snapshots:/app/apps/engine/src/infrastructure/snapshot/data
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  ws:
+    image: perps-bun:latest
+    pull_policy: never
+    working_dir: /app/apps/ws
+    command: ["bun", "run", "index.ts"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/perps}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  backend:
+    image: perps-bun:latest
+    pull_policy: never
+    working_dir: /app/apps/backend
+    command: ["bun", "run", "src/index.ts"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/perps}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      PUBLIC_JWT_SECRET: ${PUBLIC_JWT_SECRET:-change-me-jwt-secret}
+      ADMIN_SECRET: ${ADMIN_SECRET:-change-me-admin-secret}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      engine:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  client-ws:
+    image: perps-bun:latest
+    pull_policy: never
+    working_dir: /app/apps/client-ws
+    command: ["bun", "run", "index.ts"]
+    restart: unless-stopped
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      PUBLIC_JWT_SECRET: ${PUBLIC_JWT_SECRET:-change-me-jwt-secret}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # Only NGINX exposes ports to the host; internal services stay on the Compose network.
+  nginx:
+    build:
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
+      args:
+        VITE_WS_URL: ${VITE_WS_URL:-/ws}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    # To enable HTTPS/WSS in production, mount your certs and nginx.tls.conf:
+    # volumes:
+    #   - ./deploy/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro
+    #   - /etc/letsencrypt/live/your-domain:/etc/nginx/certs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      client-ws:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  redis_data:
+  engine_snapshots:

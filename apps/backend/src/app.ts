@@ -7,6 +7,15 @@ import { prisma, Prisma } from 'db';
 import { getPrismaErrorDetails } from 'db/handleErrors';
 
 import { authMiddleware } from './middleware/authMiddleware';
+import {
+	createRateLimiter,
+	createRedisRateLimitStore,
+	getIpRateLimitKey,
+	getUserOrIpRateLimitKey,
+	type RateLimitStore,
+} from './middleware/rateLimit';
+import { corsMiddleware, securityHeaders } from './middleware/security';
+import { client as redisClient } from './infrastructure/redis/engineQueue/redisClient';
 import { sendToEngineQueue } from './infrastructure/redis/engineQueue/sendToEngineQueue';
 import './infrastructure/redis/engineQueue/readFromEngineQueue';
 import {
@@ -28,12 +37,47 @@ later implementation
 import { onPriceUpdateFromBinance } from './services/liquidationCheck.service';
 */
 
-export function createApp() {
+export interface CreateAppOptions {
+	rateLimitStore?: RateLimitStore;
+}
+
+export function createApp(options: CreateAppOptions = {}) {
 	const app = express();
 
-	app.use(express.json());
+	// Trust NGINX so req.ip uses X-Forwarded-For instead of the proxy container IP.
+	app.set('trust proxy', 1);
+	app.disable('x-powered-by');
+
+	app.use(securityHeaders);
+	app.use(corsMiddleware);
+	app.use(express.json({ limit: '1mb' }));
+
+	app.get('/health', (_req, res) => {
+		return res.status(200).json({ status: 'ok' });
+	});
+
+	const rateLimitStore =
+		options.rateLimitStore ?? createRedisRateLimitStore(redisClient);
+	const authLimiter = createRateLimiter({
+		name: 'auth',
+		windowMs: 60_000,
+		max: 20,
+		keyGenerator: getIpRateLimitKey,
+		store: rateLimitStore,
+	});
+	const apiLimiter = createRateLimiter({
+		name: 'api',
+		windowMs: 60_000,
+		max: 300,
+		keyGenerator: getUserOrIpRateLimitKey,
+		store: rateLimitStore,
+	});
 
 	app.use(requireJsonObjectBody);
+
+	app.post('/auth/signin', authLimiter);
+	app.post('/auth/signup', authLimiter);
+	app.use(apiLimiter);
 
 	app.use('/auth', authRouter);
 
@@ -264,6 +308,18 @@ export function createApp() {
 			return res.status(400).json({
 				status: 'error',
 				message: 'Malformed JSON body',
+			});
+		}
+
+		if (
+			error &&
+			typeof error === 'object' &&
+			'type' in error &&
+			error.type === 'entity.too.large'
+		) {
+			return res.status(413).json({
+				status: 'error',
+				message: 'Request body too large',
 			});
 		}
 

@@ -1,11 +1,15 @@
 import { createClient } from 'redis';
 import { engineDetails } from './engineQueue/constants';
 
-export const client = await createClient()
+const redisOptions = process.env.REDIS_URL
+	? { url: process.env.REDIS_URL }
+	: undefined;
+
+export const client = await createClient(redisOptions)
 	.on('error', (e) => console.log('Redis client error: ', e))
 	.connect();
 
-export const publisher = await createClient()
+export const publisher = await createClient(redisOptions)
 	.on('error', (e) => console.log('Redis client error: ', e))
 	.connect();
 

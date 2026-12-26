@@ -9,7 +9,11 @@ import {
 
 console.log('Web Socket started');
 
-const publisher = await createClient()
+const redisOptions = process.env.REDIS_URL
+	? { url: process.env.REDIS_URL }
+	: undefined;
+
+const publisher = await createClient(redisOptions)
 	.on('error', (error) => console.error('Market data Redis error:', error))
 	.connect();
 

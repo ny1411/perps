@@ -1,7 +1,11 @@
 import { createClient } from 'redis';
 import type { EngineReply } from 'commons';
 
-export const client = await createClient()
+const redisOptions = process.env.REDIS_URL
+	? { url: process.env.REDIS_URL }
+	: undefined;
+
+export const client = await createClient(redisOptions)
 	.on('error', (e) => console.log('Redis client error: ', e))
 	.connect();
 
@@ -18,4 +22,4 @@ try {
 	}
 }
 
-export const subscriber = createClient().connect();
+export const subscriber = createClient(redisOptions).connect();

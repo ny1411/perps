@@ -1,0 +1,12 @@
+.git
+.github
+.agents
+.turbo
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!.env.example
+packages/db/generated
+apps/engine/src/infrastructure/snapshot/data
+apps/frontend/.playwright-cli
