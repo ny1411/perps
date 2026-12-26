@@ -116,7 +116,7 @@ adminRoute.post('/market', async (req, res) => {
 		});
 	} catch (e) {
 		const { code, message } = getPrismaErrorDetails(e);
-		return res.status(code!).json({
+		return res.status(code ?? 500).json({
 			status: 'error',
 			message,
 		});
@@ -176,7 +176,7 @@ adminRoute.post('/market/:marketId/retry', async (req, res) => {
 		});
 	} catch (e) {
 		const { code, message } = getPrismaErrorDetails(e);
-		return res.status(code!).json({
+		return res.status(code ?? 500).json({
 			status: 'error',
 			message,
 		});
@@ -272,7 +272,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 			}
 		} catch (e) {
 			const { code, message } = getPrismaErrorDetails(e);
-			return res.status(code!).json({
+			return res.status(code ?? 500).json({
 				status: 'error',
 				message,
 			});
@@ -284,7 +284,7 @@ adminRoute.post('/markets/launch', async (req, res) => {
 		});
 	} catch (e) {
 		const { code, message } = getPrismaErrorDetails(e);
-		return res.status(code!).json({
+		return res.status(code ?? 500).json({
 			status: 'error',
 			message,
 		});

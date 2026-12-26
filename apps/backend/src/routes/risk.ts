@@ -15,9 +15,10 @@ riskRouter.get('/insurance-fund', async (_req, res) => {
 			insuranceFund,
 		});
 	} catch (e) {
+		console.error('Risk route engine error:', e);
 		return res.status(502).json({
 			status: 'error',
-			message: e instanceof Error ? e.message : 'Engine unavailable',
+			message: 'Engine unavailable',
 		});
 	}
 });
@@ -53,9 +54,10 @@ riskRouter.get('/liquidations', authMiddleware, async (req, res) => {
 			liquidations,
 		});
 	} catch (e) {
+		console.error('Risk route engine error:', e);
 		return res.status(502).json({
 			status: 'error',
-			message: e instanceof Error ? e.message : 'Engine unavailable',
+			message: 'Engine unavailable',
 		});
 	}
 });

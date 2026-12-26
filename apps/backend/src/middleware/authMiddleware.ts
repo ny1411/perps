@@ -14,7 +14,7 @@ export function verifyJwtFromRequest(req: Request): JwtVerificationResult {
 	const token = typeof rawToken === 'string' ? rawToken.trim() : '';
 	const secret = process.env.PUBLIC_JWT_SECRET;
 
-	if (!token || !secret) {
+	if (!token || !secret || !secret.trim()) {
 		return {
 			ok: false,
 			status: 401,

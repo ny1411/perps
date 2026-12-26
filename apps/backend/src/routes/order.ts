@@ -103,10 +103,10 @@ ordersRoute.post('/', authMiddleware, async (req, res) => {
 			.status(200)
 			.json(operationResponse(createOrderCommand, queueLoopbackResponse));
 	} catch (e) {
+		console.error('Create order failed:', e);
 		return res.status(500).json({
 			status: 'error',
 			message: 'Internal Server Error',
-			error: e,
 		});
 	}
 });
@@ -130,7 +130,7 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 		}
 	} catch (e) {
 		const { code, message } = getPrismaErrorDetails(e);
-		return res.status(code!).json({
+		return res.status(code ?? 500).json({
 			status: 'error',
 			message: message,
 		});
@@ -160,7 +160,8 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 		if (queueLoopbackResponse.status === 'rejected') {
 			return res.status(422).json({
 				status: 'error',
-				message: queueLoopbackResponse.message ?? 'Engine rejected the deposit',
+				message:
+					queueLoopbackResponse.message ?? 'Engine rejected the cancellation',
 			});
 		}
 		if (queueLoopbackResponse.status !== 'accepted') {
@@ -174,10 +175,10 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 			message: 'Order deleted successfully',
 		});
 	} catch (e) {
+		console.error('Cancel order failed:', e);
 		return res.status(500).json({
 			status: 'error',
 			message: 'Engine unavailable',
-			error: e,
 		});
 	}
 });

@@ -215,4 +215,16 @@ describe('Backend security middleware and rate limiting', () => {
 		expect((await failingStore.increment('api:user:1', 60_000)).count).toBe(1);
 		expect((await failingStore.increment('api:user:1', 60_000)).count).toBe(2);
 	});
+
+	test('TRUST_PROXY_HOPS configures Express multi-hop proxy IP resolution for ALB + NGINX', async () => {
+		const prevHops = process.env.TRUST_PROXY_HOPS;
+		process.env.TRUST_PROXY_HOPS = '2';
+		const proxiedApp = createApp({ rateLimitStore: createMemoryRateLimitStore() });
+		expect(proxiedApp.get('trust proxy')).toBe(2);
+		if (prevHops === undefined) {
+			delete process.env.TRUST_PROXY_HOPS;
+		} else {
+			process.env.TRUST_PROXY_HOPS = prevHops;
+		}
+	});
 });

@@ -1,16 +1,54 @@
 import { authMiddleware } from '../middleware/authMiddleware';
 import { Router } from 'express';
-import { prisma } from 'db';
+import { prisma, Prisma } from 'db';
 import jwt from 'jsonwebtoken';
 import { getPrismaErrorDetails } from 'db/handleErrors';
 
-const JWT_SECRET = process.env.PUBLIC_JWT_SECRET;
-
 export const authRouter = Router();
+
+// Precomputed dummy Argon2id hash so unknown usernames take the same verification time.
+const DUMMY_PASSWORD_HASH =
+	'$argon2id$v=19$m=65536,t=2,p=1$cUmT9U5j0B7vd/ovml7fblU0vfLy1vbhLWL5IhPkHnU$mUUsH1pNJhrFT5z5X1xJOqp6XrBEZIHKnqkZmI+5Q3Y';
+
+function isPrismaError(error: unknown): boolean {
+	if (
+		typeof Prisma?.PrismaClientKnownRequestError === 'function' &&
+		error instanceof Prisma.PrismaClientKnownRequestError
+	) {
+		return true;
+	}
+	if (
+		typeof Prisma?.PrismaClientInitializationError === 'function' &&
+		error instanceof Prisma.PrismaClientInitializationError
+	) {
+		return true;
+	}
+	if (
+		typeof Prisma?.PrismaClientUnknownRequestError === 'function' &&
+		error instanceof Prisma.PrismaClientUnknownRequestError
+	) {
+		return true;
+	}
+	return false;
+}
+
+async function verifyPassword(
+	password: string,
+	passwordHash: string,
+): Promise<boolean> {
+	if (typeof passwordHash !== 'string' || !passwordHash) {
+		return false;
+	}
+	try {
+		return await Bun.password.verify(password, passwordHash);
+	} catch {
+		return false;
+	}
+}
 
 authRouter.post('/signup', async (req, res) => {
 	try {
-		const { username, email, password } = req.body;
+		const { username, email, password } = req.body ?? {};
 
 		if (
 			typeof username !== 'string' ||
@@ -32,11 +70,15 @@ authRouter.post('/signup', async (req, res) => {
 			});
 		}
 
+		const cleanUsername = username.trim();
+		const cleanEmail = email.trim();
+		const passwordHash = await Bun.password.hash(password);
+
 		const response = await prisma.user.create({
 			data: {
-				username,
-				email,
-				password,
+				username: cleanUsername,
+				email: cleanEmail,
+				password: passwordHash,
 			},
 		});
 
@@ -46,17 +88,24 @@ authRouter.post('/signup', async (req, res) => {
 			id: response.id,
 		});
 	} catch (e) {
-		const { code, message } = getPrismaErrorDetails(e);
-		return res.status(code!).json({
+		if (isPrismaError(e)) {
+			const { code, message } = getPrismaErrorDetails(e);
+			return res.status(code ?? 500).json({
+				status: 'error',
+				message,
+			});
+		}
+		console.error('Signup failed:', e);
+		return res.status(500).json({
 			status: 'error',
-			message: message,
+			message: 'Internal server error',
 		});
 	}
 });
 
 authRouter.post('/signin', async (req, res) => {
 	try {
-		const { username, password } = req.body;
+		const { username, password } = req.body ?? {};
 
 		if (
 			typeof username !== 'string' ||
@@ -69,27 +118,35 @@ authRouter.post('/signin', async (req, res) => {
 				.json({ status: 'error', message: 'Invalid input' });
 		}
 
+		const cleanUsername = username.trim();
 		const targetUser = await prisma.user.findFirst({
 			where: {
-				username,
+				username: cleanUsername,
 			},
 		});
 
-		if (!targetUser) {
+		const storedHash =
+			targetUser && typeof targetUser.password === 'string' && targetUser.password
+				? targetUser.password
+				: DUMMY_PASSWORD_HASH;
+		const isValidPassword = await verifyPassword(password, storedHash);
+		if (!targetUser || !isValidPassword) {
 			return res.status(404).json({
 				status: 'error',
 				message: 'User not found',
 			});
 		}
 
-		if (password !== targetUser.password) {
-			return res.status(404).json({
+		const jwtSecret = process.env.PUBLIC_JWT_SECRET;
+		if (!jwtSecret || !jwtSecret.trim()) {
+			console.error('Signin failed: PUBLIC_JWT_SECRET is not configured');
+			return res.status(500).json({
 				status: 'error',
-				message: 'User not found',
+				message: 'JWT secret not configured',
 			});
 		}
 
-		const token = jwt.sign({ userId: targetUser.id }, JWT_SECRET!, {
+		const token = jwt.sign({ userId: targetUser.id }, jwtSecret, {
 			expiresIn: '1h',
 		});
 
@@ -99,10 +156,17 @@ authRouter.post('/signin', async (req, res) => {
 			token: token,
 		});
 	} catch (e) {
-		const { code, message } = getPrismaErrorDetails(e);
-		return res.status(code!).json({
+		if (isPrismaError(e)) {
+			const { code, message } = getPrismaErrorDetails(e);
+			return res.status(code ?? 500).json({
+				status: 'error',
+				message,
+			});
+		}
+		console.error('Signin failed:', e);
+		return res.status(500).json({
 			status: 'error',
-			message: message,
+			message: 'Internal server error',
 		});
 	}
 });

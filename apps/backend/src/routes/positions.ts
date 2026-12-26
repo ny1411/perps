@@ -46,10 +46,10 @@ async function handleGetOpenPositions(
 			positions: queueLoopbackResponse.positions,
 		});
 	} catch (e) {
+		console.error('Fetch open positions failed:', e);
 		return res.status(500).json({
 			status: 'error',
 			message: 'Engine unavailable',
-			error: e instanceof Error ? e.message : e,
 		});
 	}
 }

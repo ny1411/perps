@@ -44,8 +44,18 @@ export interface CreateAppOptions {
 export function createApp(options: CreateAppOptions = {}) {
 	const app = express();
 
-	// Trust NGINX so req.ip uses X-Forwarded-For instead of the proxy container IP.
-	app.set('trust proxy', 1);
+	// Trust NGINX (1 hop) or ALB + NGINX (2 hops) via TRUST_PROXY_HOPS.
+	const rawTrustProxyHops = process.env.TRUST_PROXY_HOPS;
+	const parsedTrustProxyHops =
+		rawTrustProxyHops !== undefined && rawTrustProxyHops.trim() !== ''
+			? Number(rawTrustProxyHops)
+			: 1;
+	app.set(
+		'trust proxy',
+		Number.isInteger(parsedTrustProxyHops) && parsedTrustProxyHops >= 0
+			? parsedTrustProxyHops
+			: 1,
+	);
 	app.disable('x-powered-by');
 
 	app.use(securityHeaders);
@@ -107,27 +117,28 @@ export function createApp(options: CreateAppOptions = {}) {
 					markets,
 				});
 			} catch (e) {
-				if (e instanceof Prisma.PrismaClientKnownRequestError) {
+				if (
+					typeof Prisma?.PrismaClientKnownRequestError === 'function' &&
+					e instanceof Prisma.PrismaClientKnownRequestError
+				) {
 					const { code, message } = getPrismaErrorDetails(e);
-					return res.status(code!).json({
+					return res.status(code ?? 500).json({
 						status: 'error',
 						message: message,
 					});
 				}
 
-				const message =
-					e instanceof Error ? e.message : 'Engine did not respond';
-
-				return res.status(400).json({
+				console.error('Dashboard query failed:', e);
+				return res.status(500).json({
 					status: 'error',
-					message: message,
+					message: 'Internal server error',
 				});
 			}
 		} catch (e) {
+			console.error('Dashboard failed:', e);
 			return res.status(500).json({
 				status: 'error',
 				message: 'Internal server error',
-				error: e,
 			});
 		}
 	});
@@ -192,22 +203,23 @@ export function createApp(options: CreateAppOptions = {}) {
 					// The durable reply consumer projects balances before resolving this waiter.
 					// Writing again here could overwrite a newer engine settlement.
 				} catch (e) {
-					if (e instanceof Prisma.PrismaClientKnownRequestError) {
+					if (
+						typeof Prisma?.PrismaClientKnownRequestError === 'function' &&
+						e instanceof Prisma.PrismaClientKnownRequestError
+					) {
 						const { code, message } = getPrismaErrorDetails(e);
 						return {
 							status: 'error',
-							code: code,
+							code: code ?? 500,
 							message: message,
 						};
 					}
 
-					const message =
-						e instanceof Error ? e.message : 'Engine did not respond';
-
+					console.error('Onramp engine error:', e);
 					return {
 						status: 'error',
-						code: 400,
-						message: message,
+						code: 500,
+						message: 'Engine unavailable',
 					};
 				}
 
@@ -228,7 +240,6 @@ export function createApp(options: CreateAppOptions = {}) {
 			return res.status(500).json({
 				status: 'error',
 				message: 'Engine unavailable',
-				error: e,
 			});
 		}
 	});
@@ -275,10 +286,14 @@ export function createApp(options: CreateAppOptions = {}) {
 				account: reply.account,
 			});
 		} catch (e) {
-			if (e instanceof Prisma.PrismaClientKnownRequestError) {
+			if (
+				typeof Prisma?.PrismaClientKnownRequestError === 'function' &&
+				e instanceof Prisma.PrismaClientKnownRequestError
+			) {
 				const { code, message } = getPrismaErrorDetails(e);
 				return res.status(code ?? 500).json({ status: 'error', message });
 			}
+			console.error('Fetch account failed:', e);
 			return res
 				.status(500)
 				.json({ status: 'error', message: 'Unable to fetch account' });
@@ -323,7 +338,14 @@ export function createApp(options: CreateAppOptions = {}) {
 			});
 		}
 
-		next(error);
+		if (res.headersSent) {
+			return next(error);
+		}
+		console.error('Unhandled request error:', error);
+		return res.status(500).json({
+			status: 'error',
+			message: 'Internal server error',
+		});
 	});
 
 	return app;

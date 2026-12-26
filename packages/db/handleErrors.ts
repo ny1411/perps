@@ -6,7 +6,7 @@ export function getPrismaErrorDetails(e: unknown) {
 		switch (code) {
 			case 'P1000':
 				return {
-					status: 'error',
+					code: 503,
 					message: 'Database authentication failed',
 				};
 			case 'P1001':
