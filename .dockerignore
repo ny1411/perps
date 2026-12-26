@@ -10,3 +10,5 @@
 packages/db/generated
 apps/engine/src/infrastructure/snapshot/data
 apps/frontend/.playwright-cli
+deploy/certs
+backups

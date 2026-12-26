@@ -87,6 +87,7 @@ services:
       PUBLIC_JWT_SECRET: ${PUBLIC_JWT_SECRET:-change-me-jwt-secret}
       ADMIN_SECRET: ${ADMIN_SECRET:-change-me-admin-secret}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
     depends_on:
       postgres:
         condition: service_healthy
@@ -126,10 +127,9 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    # To enable HTTPS/WSS in production, mount your certs and nginx.tls.conf:
-    # volumes:
-    #   - ./deploy/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro
-    #   - /etc/letsencrypt/live/your-domain:/etc/nginx/certs:ro
+    # To enable HTTPS/WSS in production, copy dereferenced certs into ./deploy/certs
+    # (or set TLS_CERTS_DIR) and run with deploy/compose.tls.yaml:
+    #   docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d nginx
     depends_on:
       backend:
         condition: service_healthy

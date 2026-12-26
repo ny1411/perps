@@ -66,8 +66,73 @@ Open `http://localhost` (or your server IP) in a browser:
 
 ## 3. Enable HTTPS/WSS in production
 
-Uncomment the `volumes:` section under `nginx` in `compose.yaml` to mount `deploy/nginx/nginx.tls.conf` and your TLS certificate directory (`fullchain.pem` and `privkey.pem`), then run:
+### Option A: Terminate TLS in NGINX (port 443)
+
+1. Point your domain's DNS `A` record to your server IP and open ports `80` and `443`.
+2. Obtain TLS certificates (for example with Certbot while port `80` is free):
 
 ```bash
-docker compose up -d nginx
+sudo certbot certonly --standalone -d your-domain.com
 ```
+
+3. Copy the dereferenced certificate files into a directory that Docker can mount directly (Let's Encrypt's `/etc/letsencrypt/live/...` uses symlinks to `../../archive/...` that do not resolve inside the container if only the `live` subfolder is mounted):
+
+```bash
+mkdir -p deploy/certs
+sudo cp -L /etc/letsencrypt/live/your-domain.com/fullchain.pem deploy/certs/fullchain.pem
+sudo cp -L /etc/letsencrypt/live/your-domain.com/privkey.pem deploy/certs/privkey.pem
+```
+
+4. Start NGINX with `deploy/compose.tls.yaml`:
+
+```bash
+TLS_CERTS_DIR=./deploy/certs docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d nginx
+```
+
+5. Renewing Let's Encrypt certificates when `nginx` occupies port `80`: stop NGINX briefly (or switch to DNS-01 challenge), renew, re-copy the dereferenced files, and start NGINX again:
+
+```bash
+docker compose stop nginx && sudo certbot renew && \
+  sudo cp -L /etc/letsencrypt/live/your-domain.com/fullchain.pem deploy/certs/fullchain.pem && \
+  sudo cp -L /etc/letsencrypt/live/your-domain.com/privkey.pem deploy/certs/privkey.pem && \
+  TLS_CERTS_DIR=./deploy/certs docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d nginx
+```
+
+### Option B: Terminate TLS at an AWS Application Load Balancer
+
+Configure the ALB listener on port `443` with an ACM certificate and forward HTTP/WebSocket traffic to NGINX on port `80` using the default `deploy/nginx/nginx.conf` (do not enable `nginx.tls.conf`'s port `80` redirect when the ALB forwards to port `80`).
+
+When running behind an ALB in front of NGINX:
+
+- Set `TRUST_PROXY_HOPS=2` in `.env` so Express resolves `req.ip` past both the ALB and NGINX for rate limiting.
+- Configure NGINX `ngx_http_realip_module` (`set_real_ip_from <VPC_CIDR>; real_ip_header X-Forwarded-For; real_ip_recursive on;`) so NGINX's `$binary_remote_addr` rate and WebSocket connection limits (`ws_conn_limit 10`) apply per client IP instead of across all users sharing the ALB's private IP.
+
+## 4. Backups and managed Postgres (AWS S3 / RDS)
+
+`compose.yaml` stores state in three local volumes: `postgres_data`, `redis_data`, and `engine_snapshots`.
+
+Make the script executable once on Linux/AWS after checkout (`chmod +x deploy/backup.sh`), or invoke it with `bash ./deploy/backup.sh`.
+
+To create a compressed backup of Postgres, Redis (`dump.rdb` via non-blocking `BGSAVE`), and `engine_snapshots` (and optionally upload to S3):
+
+```bash
+chmod +x deploy/backup.sh
+S3_BUCKET=your-backup-bucket ./deploy/backup.sh
+```
+
+By default `deploy/backup.sh` keeps the newest `7` local archives in `BACKUP_DIR` (`./backups` by default); set `KEEP_LOCAL_BACKUPS` to adjust retention.
+
+Schedule it with `cron` on the host (for example, hourly, after running `chmod +x deploy/backup.sh`, or using `bash ./deploy/backup.sh`):
+
+```cron
+0 * * * * cd /path/to/perps && S3_BUCKET=your-backup-bucket ./deploy/backup.sh >> /var/log/perps-backup.log 2>&1
+```
+
+If you replace the `postgres` container with AWS RDS, enable RDS automated backups, set `DATABASE_URL` in `.env` to your RDS endpoint (with `?sslmode=require`), remove the `postgres` service and `depends_on.postgres` entries from `compose.yaml`, and run `./deploy/backup.sh` with `SKIP_POSTGRES_BACKUP=1`.
+
+### Restoring from a backup archive
+
+1. Stop `backend`, `ws`, `client-ws`, and `engine` before restoring state (`docker compose stop backend ws client-ws engine`).
+2. Restore Postgres: unpack `postgres.sql.gz` and pipe into `psql` inside the `postgres` container (`gunzip -c postgres.sql.gz | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`).
+3. Restore Redis (`--appendonly yes` ignores `dump.rdb` if an AOF directory exists or on startup): stop `redis`, clear `/data` inside `redis_data`, copy `redis-dump.rdb` to `/data/dump.rdb`, start Redis once with `--appendonly no` and run `redis-cli BGREWRITEAOF` until AOF rewrite finishes, then restart `redis` normally with `--appendonly yes`.
+4. Restore `engine_snapshots`: clear `/app/apps/engine/src/infrastructure/snapshot/data` and extract `engine_snapshots.tar.gz` while `engine` is stopped (`docker compose run --rm -T --no-deps engine sh -c 'rm -rf /app/apps/engine/src/infrastructure/snapshot/data/* && tar -xzf - -C /app/apps/engine/src/infrastructure/snapshot/data' < engine_snapshots.tar.gz`), then start the stack (`docker compose up -d`).
