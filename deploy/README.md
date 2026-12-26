@@ -52,6 +52,8 @@ Copy `.env.example` to `.env` at the repository root and replace the placeholder
 - `PUBLIC_JWT_SECRET`
 - `ADMIN_SECRET`
 
+`compose.yaml` enforces these required secret variables (`:?`) and blocks startup if `.env` or any of them is missing or empty.
+
 ## 2. Start the stack
 
 ```bash
@@ -105,7 +107,7 @@ Configure the ALB listener on port `443` with an ACM certificate and forward HTT
 When running behind an ALB in front of NGINX:
 
 - Set `TRUST_PROXY_HOPS=2` in `.env` so Express resolves `req.ip` past both the ALB and NGINX for rate limiting.
-- Configure NGINX `ngx_http_realip_module` (`set_real_ip_from <VPC_CIDR>; real_ip_header X-Forwarded-For; real_ip_recursive on;`) so NGINX's `$binary_remote_addr` rate and WebSocket connection limits (`ws_conn_limit 10`) apply per client IP instead of across all users sharing the ALB's private IP.
+- Set `NGINX_REAL_IP_FROM=<VPC_CIDR>` in `.env` (for example `10.0.0.0/16` or `172.31.0.0/16`, comma- or space-separated for multiple CIDRs) so NGINX writes `set_real_ip_from`, `real_ip_header X-Forwarded-For`, and `real_ip_recursive on` into `/etc/nginx/snippets/realip.conf` at container startup. Then NGINX's `$binary_remote_addr` rate and WebSocket connection limits (`ws_conn_limit 10`) apply per client IP instead of across all users sharing the ALB's private IP. Leave `NGINX_REAL_IP_FROM` empty when traffic reaches NGINX directly on ports `80` and `443`.
 
 ## 4. Backups and managed Postgres (AWS S3 / RDS)
 

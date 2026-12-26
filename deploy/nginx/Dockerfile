@@ -32,6 +32,8 @@ FROM nginx:1.27-alpine
 COPY --from=frontend-build /app/apps/frontend/dist /usr/share/nginx/html
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/snippets /etc/nginx/snippets
+COPY deploy/nginx/25-realip.sh /docker-entrypoint.d/25-realip.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/25-realip.sh && chmod +x /docker-entrypoint.d/25-realip.sh
 
 # Stage 3: Container running, expose the ports
 EXPOSE 80 443
