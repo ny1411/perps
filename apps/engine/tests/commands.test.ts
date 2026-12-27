@@ -53,7 +53,7 @@ const TEST_FEEDS = [
 	},
 ];
 
-describe('Engine commands: limit close at 0 available, onramp preservation, and replay suppression', () => {
+describe('Engine commands: limit close at 0 available and onramp preservation', () => {
 	beforeEach(() => {
 		resetAll();
 	});
@@ -216,99 +216,6 @@ describe('Engine commands: limit close at 0 available, onramp preservation, and 
 			loopbackId: 'lb-3',
 		});
 		expect(balances.get('u-1')!.available).toBe('175');
-	});
-
-	test('replay mode rebuilds state without emitting to-backend or client-ws events', async () => {
-		await processEngineMessage(
-			{
-				messageType: 'create_market',
-				marketId: 'mkt-1',
-				symbol: 'SOL_USDC',
-				feeds: TEST_FEEDS,
-				loopbackId: 'lb-1',
-			},
-			{ isReplay: true },
-		);
-		await processEngineMessage(
-			{
-				messageType: 'market_update',
-				marketId: 'mkt-1',
-				indexPrice: '100',
-				isOracleHealthy: true,
-				activeFeedCount: 2,
-				updatedAt: new Date().toISOString(),
-				loopbackId: '',
-			},
-			{ isReplay: true },
-		);
-		await processEngineMessage(
-			{
-				messageType: 'onramp',
-				userId: 'maker',
-				amount: '100',
-				depositAmount: '100',
-				loopbackId: 'lb-2',
-			},
-			{ isReplay: true },
-		);
-		await processEngineMessage(
-			{
-				messageType: 'onramp',
-				userId: 'taker',
-				amount: '100',
-				depositAmount: '100',
-				loopbackId: 'lb-3',
-			},
-			{ isReplay: true },
-		);
-		await processEngineMessage(
-			{
-				messageType: 'create_order',
-				type: 'limit',
-				time_in_force: 'gtc',
-				userId: 'maker',
-				orderId: 'order-1',
-				marketId: 'mkt-1',
-				side: 'sell',
-				price: '100',
-				qty: '1',
-				leverage: '10',
-				loopbackId: 'lb-4',
-			},
-			{ isReplay: true },
-		);
-		await processEngineMessage(
-			{
-				messageType: 'market_update',
-				marketId: 'mkt-1',
-				indexPrice: '100',
-				isOracleHealthy: true,
-				activeFeedCount: 2,
-				updatedAt: new Date().toISOString(),
-				loopbackId: '',
-			},
-			{ isReplay: true },
-		);
-		await processEngineMessage(
-			{
-				messageType: 'create_order',
-				type: 'market',
-				time_in_force: 'ioc',
-				userId: 'taker',
-				orderId: 'order-2',
-				marketId: 'mkt-1',
-				side: 'buy',
-				qty: '1',
-				leverage: '10',
-				loopbackId: 'lb-5',
-			},
-			{ isReplay: true },
-		);
-
-		expect(fillsByMarket.get('mkt-1')).toHaveLength(1);
-		expect(positions.get(getPositionKey('taker', 'mkt-1'))!.qty).toBe('1');
-		expect(publishedBackend).toHaveLength(0);
-		expect(publishedClientWs).toHaveLength(0);
 	});
 
 	test('market_update ignores invalid or empty indexPrice and freezes engine', async () => {

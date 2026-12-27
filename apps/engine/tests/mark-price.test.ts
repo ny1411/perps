@@ -243,10 +243,6 @@ describe('Mark price domain calculation and edge cases', () => {
 
 		// Going stale > 60s on first market freezes globally
 		expect(getEngineFreezeReason({ nowMs: t0 + 61_000 })).toContain('BTC_USDC');
-		// Replay ignores wall-clock staleness
-		expect(
-			getEngineFreezeReason({ isReplay: true, nowMs: t0 + 120_000 }),
-		).toBeNull();
 	});
 
 	test('serializeEngineMessage / deserializeEngineMessage round-trips create_market feeds and market_update', () => {

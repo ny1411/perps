@@ -8,8 +8,11 @@ import {
 	test,
 } from 'bun:test';
 import express from 'express';
+import { Prisma as RealPrisma } from '../../../packages/db/generated/prisma/client';
 
-process.env.PUBLIC_JWT_SECRET ??= 'unit-public-jwt-secret';
+if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+	process.env.PUBLIC_JWT_SECRET = 'unit-public-jwt-secret';
+}
 process.env.SKIP_ENGINE_REPLY_LOOP = '1';
 
 const mockUserUpdate = mock(async (_args: any) => ({
@@ -27,6 +30,7 @@ mock.module('db', () => ({
 			update: mockUserUpdate,
 		},
 	},
+	Prisma: RealPrisma,
 }));
 
 mock.module('../src/infrastructure/redis/engineQueue/redisClient', () => ({
@@ -70,6 +74,9 @@ describe('Backend risk routes, Hyperliquid helper, and liquidation/ADL DB balanc
 	});
 
 	beforeEach(() => {
+		if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+			process.env.PUBLIC_JWT_SECRET = 'unit-public-jwt-secret';
+		}
 		mockUserUpdate.mockReset();
 		mockUserUpdate.mockResolvedValue({ id: 'user-1', balance: '0' });
 		mockSendToEngineQueue.mockReset();

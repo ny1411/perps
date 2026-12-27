@@ -1,10 +1,15 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
+import { Prisma as RealPrisma } from '../../../packages/db/generated/prisma/client';
 
 process.env.SKIP_ENGINE_REPLY_LOOP = '1';
 const update = mock(async (_args: any) => ({}));
-mock.module('db', () => ({ prisma: { user: { update } } }));
+mock.module('db', () => ({
+	prisma: { user: { update } },
+	Prisma: RealPrisma,
+}));
 mock.module('../src/infrastructure/redis/engineQueue/redisClient', () => ({
 	BACKEND_CONSUMER_GROUP_ID: 'backend',
+	client: { isReady: false },
 	subscriber: Promise.resolve({}),
 }));
 const { handleEngineReply, readNextEngineReply } =
@@ -18,7 +23,7 @@ beforeEach(() => {
 });
 
 test('pending reply is retried before any newer balance updates', async () => {
-	const pending = [{ messages: [{ id: '1000-0', message: {} }] }];
+	const pending = [{ name: 'to-backend', messages: [{ id: '1000-0', message: {} }] }];
 	const read = mock(async (..._args: any[]) => pending);
 	expect(await readNextEngineReply({ xReadGroup: read } as any)).toBe(pending);
 	expect(read).toHaveBeenCalledTimes(1);
@@ -27,7 +32,7 @@ test('pending reply is retried before any newer balance updates', async () => {
 
 test('new replies are read only after the pending prefix is empty', async () => {
 	const read = mock(async (..._args: any[]): Promise<any> => null);
-	read.mockResolvedValueOnce([{ messages: [] }]);
+	read.mockResolvedValueOnce([{ name: 'to-backend', messages: [] }]);
 	await readNextEngineReply({ xReadGroup: read } as any);
 	expect(read).toHaveBeenCalledTimes(2);
 	expect(read.mock.calls[1]![2]).toEqual([{ key: 'to-backend', id: '>' }]);

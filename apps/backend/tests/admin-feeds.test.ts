@@ -8,9 +8,16 @@ import {
 	test,
 } from 'bun:test';
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import { validateMarketFeeds } from 'commons';
+import { Prisma as RealPrisma } from '../../../packages/db/generated/prisma/client';
 
-process.env.ADMIN_SECRET ??= 'unit-admin-secret';
+if (!process.env.ADMIN_SECRET?.trim()) {
+	process.env.ADMIN_SECRET = 'unit-admin-secret';
+}
+if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+	process.env.PUBLIC_JWT_SECRET = 'unit-admin-jwt-secret';
+}
 
 const mockMarketCreate = mock(async (_args: any) => ({
 	id: 'market-1',
@@ -22,18 +29,14 @@ const mockMarketCreate = mock(async (_args: any) => ({
 const mockMarketFindUnique = mock(async (_args: any) => null as any);
 const mockMarketFindFirst = mock(async (_args: any) => null as any);
 const mockUserFindMany = mock(async (_args: any) => [] as any[]);
+const mockUserFindUnique = mock(async (_args: any) => ({
+	id: 'admin-1',
+	isAdmin: true,
+}) as any);
 const mockSendToEngineQueue = mock(async (_msg: any) => ({
 	loopbackId: 'lb-1',
 	status: 'accepted' as const,
 }));
-
-class MockPrismaError extends Error {
-	code: string;
-	constructor(code: string) {
-		super('Mock Prisma error');
-		this.code = code;
-	}
-}
 
 mock.module('db', () => ({
 	prisma: {
@@ -44,18 +47,10 @@ mock.module('db', () => ({
 		},
 		user: {
 			findMany: mockUserFindMany,
+			findUnique: mockUserFindUnique,
 		},
 	},
-	Prisma: {
-		PrismaClientKnownRequestError: MockPrismaError,
-	},
-}));
-
-mock.module('db/handleErrors', () => ({
-	getPrismaErrorDetails: (e: unknown) =>
-		e instanceof MockPrismaError && e.code === 'P2002'
-			? { code: 409, message: 'Duplicate market' }
-			: { code: 500, message: 'DB error' },
+	Prisma: RealPrisma,
 }));
 
 mock.module(
@@ -141,8 +136,19 @@ describe('Exchange registry validation', () => {
 describe('Admin market routes with multi-exchange feeds', () => {
 	let server: ReturnType<express.Express['listen']>;
 	let baseUrl = '';
+	let adminToken = '';
 
 	beforeAll(async () => {
+		if (!process.env.ADMIN_SECRET?.trim()) {
+			process.env.ADMIN_SECRET = 'unit-admin-secret';
+		}
+		if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+			process.env.PUBLIC_JWT_SECRET = 'unit-admin-jwt-secret';
+		}
+		adminToken = jwt.sign(
+			{ userId: 'admin-1' },
+			process.env.PUBLIC_JWT_SECRET!,
+		);
 		const app = express();
 		app.use(express.json());
 		app.use('/admin', adminRoute);
@@ -160,10 +166,22 @@ describe('Admin market routes with multi-exchange feeds', () => {
 	});
 
 	beforeEach(() => {
+		if (!process.env.ADMIN_SECRET?.trim()) {
+			process.env.ADMIN_SECRET = 'unit-admin-secret';
+		}
+		if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+			process.env.PUBLIC_JWT_SECRET = 'unit-admin-jwt-secret';
+		}
+		adminToken = jwt.sign(
+			{ userId: 'admin-1' },
+			process.env.PUBLIC_JWT_SECRET!,
+		);
 		mockMarketCreate.mockClear();
 		mockMarketFindUnique.mockReset();
 		mockMarketFindFirst.mockReset();
 		mockUserFindMany.mockReset();
+		mockUserFindUnique.mockReset();
+		mockUserFindUnique.mockResolvedValue({ id: 'admin-1', isAdmin: true });
 		mockSendToEngineQueue.mockReset();
 		mockSendToEngineQueue.mockResolvedValue({
 			loopbackId: 'lb-1',
@@ -176,7 +194,8 @@ describe('Admin market routes with multi-exchange feeds', () => {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
-				token: process.env.ADMIN_SECRET!,
+				token: adminToken,
+				'x-admin-key': process.env.ADMIN_SECRET!,
 			},
 			body: JSON.stringify({
 				slug: 'BTC-USDC',
@@ -210,7 +229,8 @@ describe('Admin market routes with multi-exchange feeds', () => {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
-				token: process.env.ADMIN_SECRET!,
+				token: adminToken,
+				'x-admin-key': process.env.ADMIN_SECRET!,
 			},
 			body: JSON.stringify({
 				slug: 'BTC-USDC',
@@ -241,7 +261,10 @@ describe('Admin market routes with multi-exchange feeds', () => {
 
 		const res = await fetch(`${baseUrl}/admin/market/market-1/retry`, {
 			method: 'POST',
-			headers: { token: process.env.ADMIN_SECRET! },
+			headers: {
+				token: adminToken,
+				'x-admin-key': process.env.ADMIN_SECRET!,
+			},
 		});
 		expect(res.status).toBe(200);
 		expect(mockSendToEngineQueue).toHaveBeenCalledWith({

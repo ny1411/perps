@@ -1,8 +1,12 @@
+import { createRequire } from "node:module";
 import babelParser from "@babel/eslint-parser";
 import js from "@eslint/js";
 import eslintConfigPrettier from "eslint-config-prettier";
 import turboPlugin from "eslint-plugin-turbo";
 import onlyWarn from "eslint-plugin-only-warn";
+
+const require = createRequire(import.meta.url);
+const typescriptPreset = require.resolve("@babel/preset-typescript");
 
 /**
  * A shared ESLint configuration for the repository.
@@ -18,7 +22,7 @@ export const config = [
       parserOptions: {
         requireConfigFile: false,
         babelOptions: {
-          presets: ["@babel/preset-typescript"],
+          presets: [typescriptPreset],
         },
       },
     },

@@ -95,6 +95,9 @@ function resetAll() {
 	resetFundingRiskHandlers();
 }
 
+const isCi = process.env.CI === 'true' || process.env.CI === '1';
+const skipLiveFeedInCi = isCi && process.env.RUN_LIVE_FEED_TESTS !== '1';
+
 describe('Real exchange feed integration: Binance + Backpack -> apps/ws index -> Engine Liquidation + Insurance + ADL', () => {
 	beforeEach(() => {
 		resetAll();
@@ -104,7 +107,9 @@ describe('Real exchange feed integration: Binance + Backpack -> apps/ws index ->
 		resetAll();
 	});
 
-	test('consumes live Binance BTCUSDT & Backpack SOL_USDC trades through apps/ws priceIndex into engine liquidation & ADL pipeline', async () => {
+	test.skipIf(skipLiveFeedInCi)(
+		'consumes live Binance BTCUSDT & Backpack SOL_USDC trades through apps/ws priceIndex into engine liquidation & ADL pipeline',
+		async () => {
 		const { binanceBtcPrices, backpackSolPrices } =
 			await fetchLiveSpotTradeSeries();
 

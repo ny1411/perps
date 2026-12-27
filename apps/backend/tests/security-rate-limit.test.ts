@@ -9,8 +9,11 @@ import {
 } from 'bun:test';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import { Prisma as RealPrisma } from '../../../packages/db/generated/prisma/client';
 
-process.env.PUBLIC_JWT_SECRET ??= 'unit-security-jwt-secret';
+if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+	process.env.PUBLIC_JWT_SECRET = 'unit-security-jwt-secret';
+}
 process.env.SKIP_ENGINE_REPLY_LOOP = '1';
 
 mock.module('db', () => ({
@@ -18,9 +21,7 @@ mock.module('db', () => ({
 		user: { findFirst: mock(async () => null), findUnique: mock(async () => null) },
 		market: { findMany: mock(async () => []) },
 	},
-	Prisma: {
-		PrismaClientKnownRequestError: class extends Error {},
-	},
+	Prisma: RealPrisma,
 }));
 
 mock.module('../src/infrastructure/redis/engineQueue/redisClient', () => ({
@@ -62,6 +63,9 @@ describe('Backend security middleware and rate limiting', () => {
 	});
 
 	beforeEach(() => {
+		if (!process.env.PUBLIC_JWT_SECRET?.trim()) {
+			process.env.PUBLIC_JWT_SECRET = 'unit-security-jwt-secret';
+		}
 		delete process.env.CORS_ORIGIN;
 	});
 

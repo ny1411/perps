@@ -1,8 +1,16 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { handleCreateMarket } from '../src/application/commands/createMarket';
-import { handleCreateOrder } from '../src/application/commands/createOrder';
-import { handleMarketUpdate } from '../src/application/commands/marketUpdate';
-import { handleOnramp } from '../src/application/commands/onramp';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+
+mock.module('../src/infrastructure/redis/client', () => ({
+	client: {},
+	publisher: {
+		xAdd: async () => '1-0',
+	},
+}));
+
+const { handleCreateMarket } = await import('../src/application/commands/createMarket');
+const { handleCreateOrder } = await import('../src/application/commands/createOrder');
+const { handleMarketUpdate } = await import('../src/application/commands/marketUpdate');
+const { handleOnramp } = await import('../src/application/commands/onramp');
 import type { Orderbook } from '../src/domain/order.types';
 import {
 	balances,
@@ -364,91 +372,73 @@ describe('Funding rate calculation and hourly settlement', () => {
 	});
 
 	test('enforces maxLeverage = 50x on orders and executes deterministic boundary settlement in handleMarketUpdate', async () => {
-		await handleCreateMarket(
-			{
-				messageType: 'create_market',
-				marketId: 'mkt-50x',
-				symbol: 'BTC_USDC',
-				feeds: [],
-				loopbackId: 'lb-mkt',
-			},
-			{ isReplay: true },
-		);
+		await handleCreateMarket({
+			messageType: 'create_market',
+			marketId: 'mkt-50x',
+			symbol: 'BTC_USDC',
+			feeds: [],
+			loopbackId: 'lb-mkt',
+		});
 
 		expect(orderbooks[0]!.maxLeverage).toBe(50);
 		expect(orderbooks[0]!.impactMarginNotional).toBe('2000');
 
-		await handleOnramp(
-			{
-				messageType: 'onramp',
-				userId: 'u-1',
-				amount: '10000',
-				depositAmount: '10000',
-				loopbackId: 'lb-onramp',
-			},
-			{ isReplay: true },
-		);
+		await handleOnramp({
+			messageType: 'onramp',
+			userId: 'u-1',
+			amount: '10000',
+			depositAmount: '10000',
+			loopbackId: 'lb-onramp',
+		});
 
-		await handleMarketUpdate(
-			{
-				messageType: 'market_update',
-				marketId: 'mkt-50x',
-				indexPrice: '100',
-				isOracleHealthy: true,
-				updatedAt: '2026-12-01T12:59:55.000Z',
-			},
-			{ isReplay: true },
-		);
+		await handleMarketUpdate({
+			messageType: 'market_update',
+			marketId: 'mkt-50x',
+			indexPrice: '100',
+			isOracleHealthy: true,
+			updatedAt: '2026-12-01T12:59:55.000Z',
+		});
 
 		// 51x rejected (no resting bid placed)
-		await handleCreateOrder(
-			{
-				messageType: 'create_order',
-				type: 'limit',
-				time_in_force: 'gtc',
-				userId: 'u-1',
-				orderId: 'ord-51x',
-				marketId: 'mkt-50x',
-				side: 'buy',
-				price: '100',
-				qty: '1',
-				leverage: '51',
-				loopbackId: 'lb-51',
-			},
-			{ isReplay: true },
-		);
+		await handleCreateOrder({
+			messageType: 'create_order',
+			type: 'limit',
+			time_in_force: 'gtc',
+			userId: 'u-1',
+			orderId: 'ord-51x',
+			marketId: 'mkt-50x',
+			side: 'buy',
+			price: '100',
+			qty: '1',
+			leverage: '51',
+			loopbackId: 'lb-51',
+		});
 		expect(orderbooks[0]!.bids.size).toBe(0);
 
 		// 50x accepted
-		await handleCreateOrder(
-			{
-				messageType: 'create_order',
-				type: 'limit',
-				time_in_force: 'gtc',
-				userId: 'u-1',
-				orderId: 'ord-50x',
-				marketId: 'mkt-50x',
-				side: 'buy',
-				price: '100',
-				qty: '1',
-				leverage: '50',
-				loopbackId: 'lb-50',
-			},
-			{ isReplay: true },
-		);
+		await handleCreateOrder({
+			messageType: 'create_order',
+			type: 'limit',
+			time_in_force: 'gtc',
+			userId: 'u-1',
+			orderId: 'ord-50x',
+			marketId: 'mkt-50x',
+			side: 'buy',
+			price: '100',
+			qty: '1',
+			leverage: '50',
+			loopbackId: 'lb-50',
+		});
 		expect(orderbooks[0]!.bids.get('100')?.availableQty).toBe('1');
 
 		// Cross 13:00 boundary within 60s -> fundingRate becomes 0.0001 / 8 = 0.0000125 (deadband on <$2k book)
-		await handleMarketUpdate(
-			{
-				messageType: 'market_update',
-				marketId: 'mkt-50x',
-				indexPrice: '100',
-				isOracleHealthy: true,
-				updatedAt: '2026-12-01T13:00:00.000Z',
-			},
-			{ isReplay: true },
-		);
+		await handleMarketUpdate({
+			messageType: 'market_update',
+			marketId: 'mkt-50x',
+			indexPrice: '100',
+			isOracleHealthy: true,
+			updatedAt: '2026-12-01T13:00:00.000Z',
+		});
 		expect(orderbooks[0]!.fundingRate).toBe('0.0000125');
 		expect(orderbooks[0]!.nextFundingTimeMs).toBe(
 			Date.parse('2026-12-01T14:00:00.000Z'),

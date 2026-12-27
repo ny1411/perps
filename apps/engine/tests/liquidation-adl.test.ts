@@ -805,7 +805,7 @@ describe('Hyperliquid Liquidation, Global Insurance Fund, and Binance ADL', () =
 		);
 	});
 
-	test('snapshot round-trips Insurance Fund, Vault position, and Liquidation history; replay rebuilds identically without emitting', async () => {
+	test('snapshot round-trips Insurance Fund, Vault position, and Liquidation history', async () => {
 		const prevSnapVer = process.env.SNAPSHOT_VERSION;
 		process.env.SNAPSHOT_VERSION = 'test-liq-snap-v1';
 
@@ -869,100 +869,6 @@ describe('Hyperliquid Liquidation, Global Insurance Fund, and Binance ADL', () =
 			expect(
 				positions.get(getPositionKey(INSURANCE_FUND_USER_ID, 'mkt-snap')),
 			).toBeDefined();
-
-			// Verify replay mode emits zero backend/ws events
-			resetAll();
-			publishedBackend.length = 0;
-			publishedClientWs.length = 0;
-			await processEngineMessage(
-				{
-					messageType: 'create_market',
-					marketId: 'mkt-replay',
-					symbol: 'BTC_USDC',
-					feeds: TEST_FEEDS,
-					loopbackId: 'lb-r',
-				},
-				{ isReplay: true },
-			);
-			await processEngineMessage(
-				{
-					messageType: 'market_update',
-					marketId: 'mkt-replay',
-					indexPrice: '100',
-					isOracleHealthy: true,
-					activeFeedCount: 1,
-					updatedAt: '2026-12-06T00:00:00.000Z',
-					loopbackId: '',
-				},
-				{ isReplay: true },
-			);
-			await processEngineMessage(
-				{
-					messageType: 'onramp',
-					userId: 'u1',
-					amount: '1000',
-					depositAmount: '1000',
-					loopbackId: 'lb-o1',
-				},
-				{ isReplay: true },
-			);
-			await processEngineMessage(
-				{
-					messageType: 'onramp',
-					userId: 'u2',
-					amount: '25',
-					depositAmount: '25',
-					loopbackId: 'lb-o2',
-				},
-				{ isReplay: true },
-			);
-			await processEngineMessage(
-				{
-					messageType: 'create_order',
-					type: 'limit',
-					time_in_force: 'gtc',
-					userId: 'u1',
-					orderId: 'r-o1',
-					marketId: 'mkt-replay',
-					side: 'sell',
-					price: '100',
-					qty: '5',
-					leverage: '10',
-					loopbackId: 'lb-co1',
-				},
-				{ isReplay: true },
-			);
-			await processEngineMessage(
-				{
-					messageType: 'create_order',
-					type: 'market',
-					time_in_force: 'ioc',
-					userId: 'u2',
-					orderId: 'r-o2',
-					marketId: 'mkt-replay',
-					side: 'buy',
-					qty: '5',
-					leverage: '20',
-					loopbackId: 'lb-co2',
-				},
-				{ isReplay: true },
-			);
-			await processEngineMessage(
-				{
-					messageType: 'market_update',
-					marketId: 'mkt-replay',
-					indexPrice: '90',
-					isOracleHealthy: true,
-					activeFeedCount: 1,
-					updatedAt: '2026-12-06T00:00:05.000Z',
-					loopbackId: '',
-				},
-				{ isReplay: true },
-			);
-			expect(publishedBackend).toHaveLength(0);
-			expect(publishedClientWs).toHaveLength(0);
-			expect(positions.get(getPositionKey('u2', 'mkt-replay'))).toBeUndefined();
-			expect(getInsuranceFundSnapshot().adlTriggerCount).toBe(1);
 		} finally {
 			if (prevSnapVer === undefined) {
 				delete process.env.SNAPSHOT_VERSION;

@@ -1,5 +1,6 @@
 import {
 	afterAll,
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
@@ -10,6 +11,7 @@ import {
 import jwt from 'jsonwebtoken';
 import { Prisma as RealPrisma } from '../../../packages/db/generated/prisma/client';
 
+const prevJwtSecret = process.env.PUBLIC_JWT_SECRET;
 process.env.PUBLIC_JWT_SECRET = 'test-auth-jwt-secret';
 process.env.SKIP_ENGINE_REPLY_LOOP = '1';
 
@@ -80,9 +82,18 @@ describe('Auth password hashing and sanitized 500 responses', () => {
 	});
 
 	afterAll(async () => {
+		if (prevJwtSecret === undefined) {
+			delete process.env.PUBLIC_JWT_SECRET;
+		} else {
+			process.env.PUBLIC_JWT_SECRET = prevJwtSecret;
+		}
 		await new Promise<void>((resolve, reject) => {
 			server.close((error) => (error ? reject(error) : resolve()));
 		});
+	});
+
+	afterEach(() => {
+		process.env.PUBLIC_JWT_SECRET = 'test-auth-jwt-secret';
 	});
 
 	beforeEach(() => {
