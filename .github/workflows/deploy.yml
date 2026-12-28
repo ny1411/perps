@@ -122,7 +122,7 @@ jobs:
           chmod 700 ~/.ssh
           printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "$EC2_SSH_PORT" -H "$EC2_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          ssh-keyscan -T 10 -p "$EC2_SSH_PORT" -H "$EC2_HOST" > ~/.ssh/known_hosts
           if [ ! -s ~/.ssh/known_hosts ]; then
             echo "Failed to fetch SSH host key for $EC2_HOST:$EC2_SSH_PORT" >&2
             exit 1

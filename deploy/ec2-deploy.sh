@@ -21,7 +21,7 @@ if [ ! -f .env ]; then
 fi
 
 tls_dir="./deploy/certs"
-env_tls_dir="$(grep -E '^TLS_CERTS_DIR=' .env | tail -n1 | cut -d= -f2- | tr -d '\r"' | xargs || true)"
+env_tls_dir="$(grep -E '^TLS_CERTS_DIR=' .env | tail -n1 | cut -d= -f2- | sed -e "s/^['\"]//" -e "s/['\"]$//" | xargs || true)"
 if [ -n "$env_tls_dir" ]; then
   tls_dir="$env_tls_dir"
 fi
@@ -46,14 +46,15 @@ COMPOSE_ARGS=(
   -f deploy/compose.tls.yaml
 )
 
-# Pull prebuilt GHCR app images while the current stack keeps serving traffic.
-docker compose "${COMPOSE_ARGS[@]}" pull migrate engine ws backend client-ws nginx
+# Pull the prebuilt GHCR images directly before touching git or stopping containers.
+docker pull "$PERPS_BUN_IMAGE"
+docker pull "$PERPS_NGINX_IMAGE"
 
-# Capture currently running image IDs so failed startups can revert cleanly.
+# Capture currently running image IDs using base compose.yaml (works even before compose.prod.yaml exists on EC2).
 OLD_BUN_IMAGE_ID=""
 OLD_NGINX_IMAGE_ID=""
-OLD_BACKEND_CONTAINER="$(docker compose "${COMPOSE_ARGS[@]}" ps -q backend 2>/dev/null || true)"
-OLD_NGINX_CONTAINER="$(docker compose "${COMPOSE_ARGS[@]}" ps -q nginx 2>/dev/null || true)"
+OLD_BACKEND_CONTAINER="$(docker compose -f compose.yaml ps -q backend 2>/dev/null || true)"
+OLD_NGINX_CONTAINER="$(docker compose -f compose.yaml ps -q nginx 2>/dev/null || true)"
 if [ -n "$OLD_BACKEND_CONTAINER" ]; then
   OLD_BUN_IMAGE_ID="$(docker inspect -f '{{.Image}}' "$OLD_BACKEND_CONTAINER" 2>/dev/null || true)"
 fi
@@ -64,7 +65,7 @@ fi
 # Create a local backup of Postgres, Redis, and engine_snapshots before stopping services.
 bash ./deploy/backup.sh
 
-# Sync repository metadata on EC2 to the exact tested commit matching the pulled images.
+# Sync repository files on EC2 so compose.prod.yaml and deploy configs match TARGET_SHA.
 git fetch origin
 git cat-file -e "${TARGET_SHA}^{commit}"
 git checkout -B main "$TARGET_SHA"
@@ -111,7 +112,12 @@ if ! start_and_verify; then
     docker tag "$OLD_NGINX_IMAGE_ID" perps-nginx:rollback
     export PERPS_BUN_IMAGE="perps-bun:rollback"
     export PERPS_NGINX_IMAGE="perps-nginx:rollback"
-    docker compose "${COMPOSE_ARGS[@]}" up -d --no-build --remove-orphans || true
+    if [ -f deploy/compose.prod.yaml ]; then
+      docker compose "${COMPOSE_ARGS[@]}" up -d --no-build --remove-orphans || true
+    else
+      docker tag "$OLD_BUN_IMAGE_ID" perps-bun:latest
+      docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d --no-build --remove-orphans || true
+    fi
     echo "If a Prisma migration ran before failure, restore the pre-deploy archive in ./backups per deploy/README.md." >&2
   fi
 
