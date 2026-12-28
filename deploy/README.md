@@ -138,3 +138,21 @@ If you replace the `postgres` container with AWS RDS, enable RDS automated backu
 2. Restore Postgres: unpack `postgres.sql.gz` and pipe into `psql` inside the `postgres` container (`gunzip -c postgres.sql.gz | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`).
 3. Restore Redis (`--appendonly yes` ignores `dump.rdb` if an AOF directory exists or on startup): stop `redis`, clear `/data` inside `redis_data`, copy `redis-dump.rdb` to `/data/dump.rdb`, start Redis once with `--appendonly no` and run `redis-cli BGREWRITEAOF` until AOF rewrite finishes, then restart `redis` normally with `--appendonly yes`.
 4. Restore `engine_snapshots`: clear `/app/apps/engine/src/infrastructure/snapshot/data` and extract `engine_snapshots.tar.gz` while `engine` is stopped (`docker compose run --rm -T --no-deps engine sh -c 'rm -rf /app/apps/engine/src/infrastructure/snapshot/data/* && tar -xzf - -C /app/apps/engine/src/infrastructure/snapshot/data' < engine_snapshots.tar.gz`), then start the stack (`docker compose up -d`).
+
+## 5. CI/CD (GitHub Actions + GHCR + EC2)
+
+- **CI (`.github/workflows/ci.yml`):** Runs on pull requests and pushes to `main`. Verifies `bun run check-types`, `bun run lint`, `bun run build`, and `CI=true bun run test`, then runs a Docker Compose build and `/api/health` smoke test.
+- **CD (`.github/workflows/deploy.yml`):** Runs automatically after `CI` passes on `main` (or via `workflow_dispatch`). Builds and pushes `ghcr.io/<owner>/<repo>-bun` and `ghcr.io/<owner>/<repo>-nginx` tagged by commit SHA, logs into GHCR on EC2, runs `deploy/ec2-deploy.sh` with `deploy/compose.prod.yaml` and `deploy/compose.tls.yaml`, creates a local backup via `deploy/backup.sh`, restarts containers cleanly, verifies HTTPS `/api/health`, and reverts to the prior local images if startup fails.
+
+Required GitHub Actions secrets for CD (in repository or `production` environment secrets):
+
+- `EC2_HOST` — EC2 public IP or hostname.
+- `EC2_USER` — SSH username on the EC2 host (for example `ubuntu`).
+- `EC2_SSH_KEY` — Private SSH key used by the runner to connect to EC2.
+- `EC2_APP_DIR` — Absolute path to this repository on EC2 (for example `/home/ubuntu/perps`).
+
+Optional GitHub Actions settings:
+
+- `EC2_SSH_PORT` (secret, defaults to `22`).
+- `VITE_WS_URL` (repository variable, defaults to `/ws` when building `perps-nginx`).
+- `HEALTHCHECK_URL` (repository variable, optional external `https://your-domain.com/api/health` check from GitHub Actions).

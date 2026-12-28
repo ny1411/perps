@@ -1,0 +1,24 @@
+services:
+  migrate:
+    image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-s30-3-bun:latest}
+    pull_policy: missing
+
+  engine:
+    image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-s30-3-bun:latest}
+    pull_policy: missing
+
+  ws:
+    image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-s30-3-bun:latest}
+    pull_policy: missing
+
+  backend:
+    image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-s30-3-bun:latest}
+    pull_policy: missing
+
+  client-ws:
+    image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-s30-3-bun:latest}
+    pull_policy: missing
+
+  nginx:
+    image: ${PERPS_NGINX_IMAGE:-ghcr.io/ny1411/perps-s30-3-nginx:latest}
+    pull_policy: missing

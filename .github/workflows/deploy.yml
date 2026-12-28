@@ -1,0 +1,166 @@
+name: Deploy to EC2
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    name: Build and push GHCR images
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      bun_image: ${{ steps.meta.outputs.bun_image }}
+      nginx_image: ${{ steps.meta.outputs.nginx_image }}
+
+    steps:
+      - name: Resolve target commit and image names
+        id: meta
+        run: |
+          target_sha="${{ github.event.workflow_run.head_sha || github.sha }}"
+          repo_lower="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "sha=${target_sha}" >> "$GITHUB_OUTPUT"
+          echo "bun_image=ghcr.io/${repo_lower}-bun" >> "$GITHUB_OUTPUT"
+          echo "nginx_image=ghcr.io/${repo_lower}-nginx" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push perps-bun image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.bun
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.bun_image }}:${{ steps.meta.outputs.sha }}
+            ${{ steps.meta.outputs.bun_image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=perps-bun
+          cache-to: type=gha,mode=max,scope=perps-bun
+
+      - name: Build and push perps-nginx image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/nginx/Dockerfile
+          push: true
+          build-args: |
+            VITE_WS_URL=${{ vars.VITE_WS_URL || '/ws' }}
+          tags: |
+            ${{ steps.meta.outputs.nginx_image }}:${{ steps.meta.outputs.sha }}
+            ${{ steps.meta.outputs.nginx_image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=perps-nginx
+          cache-to: type=gha,mode=max,scope=perps-nginx
+
+  deploy:
+    name: Deploy to AWS EC2
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build-and-push.outputs.sha }}
+
+      - name: Validate deployment configuration
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_APP_DIR: ${{ secrets.EC2_APP_DIR }}
+        run: |
+          for var_name in EC2_HOST EC2_USER EC2_SSH_KEY EC2_APP_DIR; do
+            if [ -z "${!var_name}" ]; then
+              echo "Missing required GitHub secret: $var_name" >&2
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH access
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_PORT: ${{ secrets.EC2_SSH_PORT || '22' }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$EC2_SSH_PORT" -H "$EC2_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          if [ ! -s ~/.ssh/known_hosts ]; then
+            echo "Failed to fetch SSH host key for $EC2_HOST:$EC2_SSH_PORT" >&2
+            exit 1
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy over SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_APP_DIR: ${{ secrets.EC2_APP_DIR }}
+          EC2_SSH_PORT: ${{ secrets.EC2_SSH_PORT || '22' }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          TARGET_SHA: ${{ needs.build-and-push.outputs.sha }}
+          BUN_IMAGE: ${{ needs.build-and-push.outputs.bun_image }}
+          NGINX_IMAGE: ${{ needs.build-and-push.outputs.nginx_image }}
+        run: |
+          printf -v login_cmd 'docker login ghcr.io -u %q --password-stdin' "$GHCR_USER"
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" "${EC2_USER}@${EC2_HOST}" "$login_cmd"
+
+          printf -v deploy_cmd 'bash -s -- %q %q %q %q' "$EC2_APP_DIR" "$TARGET_SHA" "$BUN_IMAGE" "$NGINX_IMAGE"
+          tr -d '\r' < deploy/ec2-deploy.sh | ssh -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" "${EC2_USER}@${EC2_HOST}" "$deploy_cmd"
+
+      - name: Log out of GHCR on EC2 and clean SSH key
+        if: always()
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_PORT: ${{ secrets.EC2_SSH_PORT || '22' }}
+        run: |
+          if [ -f ~/.ssh/deploy_key ] && [ -n "$EC2_HOST" ] && [ -n "$EC2_USER" ]; then
+            ssh -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" "${EC2_USER}@${EC2_HOST}" "docker logout ghcr.io" >/dev/null 2>&1 || true
+          fi
+          rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Verify public health endpoint
+        if: vars.HEALTHCHECK_URL
+        env:
+          HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL }}
+        run: curl -fsS "$HEALTHCHECK_URL" | grep -q '"ok"'
