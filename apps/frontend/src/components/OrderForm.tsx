@@ -168,6 +168,10 @@ export const OrderForm: React.FC<OrderFormProps> = ({
     isOracleHealthy === false || (market !== null && markPrice <= 0);
 
   const handlePercentageClick = (pct: number) => {
+    if (!userSession.token) {
+      onOpenAuth();
+      return;
+    }
     if (!userSession.balance || userSession.balance <= 0) {
       onOpenDeposit();
       return;

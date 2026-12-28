@@ -133,27 +133,17 @@ const LandingPageWrapper: React.FC = () => {
 
   useEffect(() => {
     if (location.state?.requireAuth) {
-      setAuthNotice('Please sign in to access the dashboard and trading pages');
+      setAuthNotice('Please sign in to access your account or admin pages');
       setAuthOpen(true);
     }
   }, [location.state]);
 
   const handleNavigateToTrade = () => {
-    if (isAuthenticated()) {
-      navigate('/dashboard');
-    } else {
-      setAuthNotice('Please sign in to access perpetuals trading');
-      setAuthOpen(true);
-    }
+    navigate('/dashboard');
   };
 
   const handleNavigateToMarkets = () => {
-    if (isAuthenticated()) {
-      navigate('/markets');
-    } else {
-      setAuthNotice('Please sign in to view markets');
-      setAuthOpen(true);
-    }
+    navigate('/markets');
   };
 
   const handleOpenSignIn = () => {
@@ -508,8 +498,39 @@ const ProfilePage: React.FC = () => {
 
 const RouteSurface: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { pathname } = useLocation();
-  return <div className={pathname === '/' || pathname === '/index.html' ? 'public-surface' : 'app-surface'}><AccountNotifications token={isAuthenticated() ? localStorage.getItem('perps_token') : null} />{children}</div>;
+  const [token, setToken] = useState<string | null>(() =>
+    isAuthenticated() ? localStorage.getItem('perps_token') : null
+  );
+
+  useEffect(() => {
+    const syncToken = () => {
+      setToken(isAuthenticated() ? localStorage.getItem('perps_token') : null);
+    };
+    syncToken();
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'perps_token' || e.key === null) syncToken();
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('perps:auth-expired', syncToken);
+    window.addEventListener('perps:auth-changed', syncToken);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('perps:auth-expired', syncToken);
+      window.removeEventListener('perps:auth-changed', syncToken);
+    };
+  }, [pathname]);
+
+  return (
+    <div className={pathname === '/' || pathname === '/index.html' ? 'public-surface' : 'app-surface'}>
+      <AccountNotifications token={token} />
+      {children}
+    </div>
+  );
 };
+
+const FallbackRoute: React.FC = () => (
+  <Navigate to={isAuthenticated() ? '/dashboard' : '/'} replace />
+);
 
 export const App: React.FC = () => {
   return (
@@ -522,19 +543,11 @@ export const App: React.FC = () => {
 
         <Route
           path="/dashboard"
-          element={
-            <ProtectedRoute>
-              <BackpackDashboard initialTab="dashboard" />
-            </ProtectedRoute>
-          }
+          element={<BackpackDashboard initialTab="dashboard" />}
         />
         <Route
           path="/markets"
-          element={
-            <ProtectedRoute>
-              <BackpackDashboard initialTab="markets" />
-            </ProtectedRoute>
-          }
+          element={<BackpackDashboard initialTab="markets" />}
         />
         <Route
           path="/admin"
@@ -556,31 +569,14 @@ export const App: React.FC = () => {
         />
         <Route
           path="/trade"
-          element={
-            <ProtectedRoute>
-              <TradingTerminalWrapper />
-            </ProtectedRoute>
-          }
+          element={<TradingTerminalWrapper />}
         />
         <Route
           path="/:marketSlug"
-          element={
-            <ProtectedRoute>
-              <TradingTerminalWrapper />
-            </ProtectedRoute>
-          }
+          element={<TradingTerminalWrapper />}
         />
 
-        <Route
-          path="*"
-          element={
-            isAuthenticated() ? (
-              <Navigate to="/dashboard" replace />
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        />
+        <Route path="*" element={<FallbackRoute />} />
       </Routes>
       </RouteSurface>
     </BrowserRouter>

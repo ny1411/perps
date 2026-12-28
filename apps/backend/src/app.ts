@@ -91,6 +91,58 @@ export function createApp(options: CreateAppOptions = {}) {
 
 	app.use('/auth', authRouter);
 
+	async function handleMarketCatalogRequest(
+		res: Response,
+		options: { includeMessage?: boolean; logLabel: string },
+	) {
+		try {
+			const markets = await prisma.market.findMany({
+				select: {
+					id: true,
+					slug: true,
+					symbol: true,
+					imageUrl: true,
+				},
+			});
+
+			const publicMarkets = markets.map((market) => ({
+				id: market.id,
+				slug: market.slug,
+				symbol: market.symbol,
+				imageUrl: market.imageUrl,
+			}));
+
+			return res.status(200).json({
+				status: 'success',
+				...(options.includeMessage
+					? { message: 'Fetched markets from database successfully' }
+					: {}),
+				markets: publicMarkets,
+			});
+		} catch (e) {
+			if (
+				typeof Prisma?.PrismaClientKnownRequestError === 'function' &&
+				e instanceof Prisma.PrismaClientKnownRequestError
+			) {
+				const { code, message } = getPrismaErrorDetails(e);
+				return res.status(code ?? 500).json({
+					status: 'error',
+					message,
+				});
+			}
+
+			console.error(`${options.logLabel} query failed:`, e);
+			return res.status(500).json({
+				status: 'error',
+				message: 'Internal server error',
+			});
+		}
+	}
+
+	app.get('/markets', async (_req, res) => {
+		return handleMarketCatalogRequest(res, { logLabel: 'Markets' });
+	});
+
 	app.get('/dashboard', authMiddleware, async (req, res) => {
 		try {
 			const userId: string = req.userId!;
@@ -101,39 +153,10 @@ export function createApp(options: CreateAppOptions = {}) {
 				});
 			}
 
-			try {
-				const markets = await prisma.market.findMany({
-					select: {
-						id: true,
-						slug: true,
-						symbol: true,
-						imageUrl: true,
-					},
-				});
-
-				return res.status(200).json({
-					status: 'success',
-					message: 'Fetched markets from database successfully',
-					markets,
-				});
-			} catch (e) {
-				if (
-					typeof Prisma?.PrismaClientKnownRequestError === 'function' &&
-					e instanceof Prisma.PrismaClientKnownRequestError
-				) {
-					const { code, message } = getPrismaErrorDetails(e);
-					return res.status(code ?? 500).json({
-						status: 'error',
-						message: message,
-					});
-				}
-
-				console.error('Dashboard query failed:', e);
-				return res.status(500).json({
-					status: 'error',
-					message: 'Internal server error',
-				});
-			}
+			return handleMarketCatalogRequest(res, {
+				includeMessage: true,
+				logLabel: 'Dashboard',
+			});
 		} catch (e) {
 			console.error('Dashboard failed:', e);
 			return res.status(500).json({

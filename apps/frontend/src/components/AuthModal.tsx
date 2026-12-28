@@ -9,6 +9,7 @@ interface AuthModalProps {
   onClose: () => void;
   onAuthSuccess: (token: string, username: string, userId?: string) => void;
   notice?: string | null;
+  initialMode?: 'signin' | 'signup';
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -16,14 +17,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onAuthSuccess,
   notice,
+  initialMode = 'signin',
 }) => {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup'>(initialMode);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+    }
+  }, [isOpen, initialMode]);
 
   useEffect(() => {
     if (isOpen) {
@@ -57,6 +65,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         localStorage.setItem('perps_token', token);
         localStorage.setItem('perps_username', username.trim());
         if (userId) localStorage.setItem('perps_userId', userId);
+        window.dispatchEvent(new Event('perps:auth-changed'));
 
         onAuthSuccess(token, username.trim(), userId);
         onClose();
@@ -69,6 +78,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         localStorage.setItem('perps_token', token);
         localStorage.setItem('perps_username', username.trim());
         if (userId) localStorage.setItem('perps_userId', userId);
+        window.dispatchEvent(new Event('perps:auth-changed'));
 
         onAuthSuccess(token, username.trim(), userId);
         onClose();

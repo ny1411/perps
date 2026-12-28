@@ -14,6 +14,7 @@ interface HeaderProps {
   userSession: UserSession;
   isAdmin?: boolean;
   onOpenAuth: () => void;
+  onOpenSignUp?: () => void;
   onOpenDeposit: () => void;
   onOpenAdmin: () => void;
   onOpenProfile?: () => void;
@@ -38,7 +39,7 @@ export const Header: React.FC<HeaderProps> = (p) => {
         isWsConnected={p.isWsConnected}
         isAdmin={p.isAdmin}
         onOpenSignIn={p.onOpenAuth}
-        onOpenSignUp={p.onOpenAuth}
+        onOpenSignUp={p.onOpenSignUp ?? p.onOpenAuth}
         onOpenDeposit={p.onOpenDeposit}
         onOpenAdmin={p.onOpenAdmin}
         onOpenProfile={p.onOpenProfile}

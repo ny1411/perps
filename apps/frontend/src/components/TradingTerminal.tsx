@@ -28,7 +28,7 @@ import { AdminModal } from './AdminModal';
 import { useAdminAccess } from '../hooks/useAdminAccess';
 import {
   apiCreateOrder,
-  apiGetDashboard,
+  apiGetMarkets,
   apiGetInsuranceFund,
   apiGetLiquidations,
   apiGetAccount,
@@ -56,10 +56,11 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   const [selectedPrice, setSelectedPrice] = useState<number | null>(null);
 
   const [session, setSession] = useState<UserSession>(() => {
-    const token = localStorage.getItem('perps_token');
-    const username = localStorage.getItem('perps_username');
+    const authed = isAuthenticated();
+    const token = authed ? localStorage.getItem('perps_token') : null;
+    const username = authed ? localStorage.getItem('perps_username') : null;
     const decoded = token ? decodeJwt(token) : null;
-    const userId = localStorage.getItem('perps_userId') || decoded?.userId || null;
+    const userId = authed ? (localStorage.getItem('perps_userId') || decoded?.userId || null) : null;
     return {
       token,
       userId,
@@ -79,6 +80,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   ]);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [isWsConnected, setIsWsConnected] = useState(false);
@@ -142,8 +145,36 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     );
   }, []);
 
+  const openAuthModal = useCallback(
+    (mode: 'signin' | 'signup' = 'signin', notice: string | null = null) => {
+      setAuthModalMode(mode);
+      setAuthNotice(notice);
+      setAuthModalOpen(true);
+    },
+    []
+  );
+
+  const clearAuthState = useCallback(() => {
+    accountRevision.current += 1;
+    setSession({
+      token: null,
+      userId: null,
+      username: null,
+      balance: 0,
+      availableMargin: 0,
+      lockedMargin: 0,
+    });
+    setPositions([]);
+    setOpenOrders([]);
+    setLiquidations([]);
+    setBalances([{ currency: 'USDC', total: 0, available: 0, locked: 0 }]);
+    setDepositModalOpen(false);
+    setAdminModalOpen(false);
+    clientRef.current?.setAuthToken(null);
+  }, []);
+
   const loadRiskAndPositions = useCallback(async () => {
-    const token = localStorage.getItem('perps_token');
+    const token = isAuthenticated() ? localStorage.getItem('perps_token') : null;
     const tasks: Promise<unknown>[] = [
       apiGetInsuranceFund()
         .then((res) => setInsuranceFund(res.insuranceFund))
@@ -163,7 +194,11 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
       );
       tasks.push(
         apiGetLiquidations(token, { limit: 50 })
-          .then((res) => setLiquidations(res.liquidations))
+          .then((res) => {
+            if (localStorage.getItem('perps_token') === token) {
+              setLiquidations(res.liquidations);
+            }
+          })
           .catch(() => {})
       );
     }
@@ -172,13 +207,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   }, [applyAccountSnapshot]);
 
   const loadMarkets = useCallback(async () => {
-    const token = localStorage.getItem('perps_token');
-    if (!token) {
-      setMarketsLoaded(true);
-      return;
-    }
     try {
-      const data = await apiGetDashboard(token);
+      const data = await apiGetMarkets();
       if (Array.isArray(data.markets)) {
         setMarkets((prev) => mergeMarketCatalog(prev, data.markets!));
       }
@@ -323,7 +353,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     client.connect({
       marketSymbol: currentMarketRef.current?.symbol,
       watchSymbols: marketsRef.current.map((m) => m.symbol),
-      token: localStorage.getItem('perps_token'),
+      token: isAuthenticated() ? localStorage.getItem('perps_token') : null,
     });
 
     return () => {
@@ -347,16 +377,39 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     setSelectedPrice(null);
   }, [currentMarket?.id]);
 
-  // Redirect to landing if session expires
+  // Sync session in place when storage changes or JWT expires
   useEffect(() => {
-    if (!isAuthenticated()) {
-      if (onNavigate) {
-        onNavigate('/');
-      } else {
-        onBackToLanding();
+    const syncAuth = () => {
+      if (!isAuthenticated()) {
+        clearAuthState();
+        return;
       }
-    }
-  }, [session.token, onNavigate, onBackToLanding]);
+      const nextToken = localStorage.getItem('perps_token');
+      const nextUsername = localStorage.getItem('perps_username');
+      const decoded = nextToken ? decodeJwt(nextToken) : null;
+      const nextUserId = localStorage.getItem('perps_userId') || decoded?.userId || null;
+      setSession((prev) => ({
+        ...prev,
+        token: nextToken,
+        userId: nextUserId,
+        username: nextUsername,
+      }));
+      clientRef.current?.setAuthToken(nextToken);
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'perps_token' || e.key === 'perps_username' || e.key === null) {
+        syncAuth();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('perps:auth-expired', clearAuthState);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('perps:auth-expired', clearAuthState);
+    };
+  }, [clearAuthState]);
 
   const handleSelectMarket = (m: MarketInfo) => {
     setCurrentMarket(m);
@@ -375,6 +428,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
       userId: userId ?? prev.userId,
       username,
     }));
+    setAuthModalOpen(false);
+    setAuthNotice(null);
     clientRef.current?.setAuthToken(token);
     void loadMarkets();
     void loadRiskAndPositions();
@@ -384,21 +439,22 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     localStorage.removeItem('perps_token');
     localStorage.removeItem('perps_username');
     localStorage.removeItem('perps_userId');
-    clientRef.current?.setAuthToken(null);
-    setSession({
-      token: null,
-      userId: null,
-      username: null,
-      balance: 0,
-      availableMargin: 0,
-      lockedMargin: 0,
-    });
+    window.dispatchEvent(new Event('perps:auth-changed'));
+    clearAuthState();
     if (onNavigate) {
       onNavigate('/');
     } else {
       onBackToLanding();
     }
   };
+
+  const handleOpenDeposit = useCallback(() => {
+    if (!session.token || !isAuthenticated()) {
+      openAuthModal('signin', 'Sign in to deposit collateral.');
+      return;
+    }
+    setDepositModalOpen(true);
+  }, [session.token, openAuthModal]);
 
   const handleDepositSuccess = () => {
     void loadRiskAndPositions();
@@ -435,9 +491,9 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   };
 
   const handleClosePosition = async (pos: Position) => {
-    const token = session.token || localStorage.getItem('perps_token');
+    const token = session.token || (isAuthenticated() ? localStorage.getItem('perps_token') : null);
     if (!token) {
-      setAuthModalOpen(true);
+      openAuthModal('signin', 'Sign in to close positions.');
       return;
     }
     const maxLev = marketsById[pos.marketId]?.maxLeverage || 50;
@@ -475,8 +531,9 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
         onSelectMarket={handleSelectMarket}
         userSession={session}
         isAdmin={isAdmin}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenDeposit={() => setDepositModalOpen(true)}
+        onOpenAuth={() => openAuthModal('signin')}
+        onOpenSignUp={() => openAuthModal('signup')}
+        onOpenDeposit={handleOpenDeposit}
         onOpenAdmin={() => setAdminModalOpen(true)}
         onOpenProfile={onNavigate ? () => onNavigate('/profile') : undefined}
         onLogout={handleLogout}
@@ -540,7 +597,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
                 onCancelOrder={handleCancelOrder}
                 onClosePosition={handleClosePosition}
                 onRefreshRisk={() => void loadRiskAndPositions()}
-                onOpenDeposit={() => setDepositModalOpen(true)}
+                onOpenDeposit={handleOpenDeposit}
+                onOpenAuth={() => openAuthModal('signin')}
               />
             </div>
           </div>
@@ -565,8 +623,8 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
               marketDataConnected={isWsConnected}
               isOracleHealthy={orderbook?.isOracleHealthy ?? currentMarket?.isOracleHealthy}
               selectedPrice={selectedPrice}
-              onOpenAuth={() => setAuthModalOpen(true)}
-              onOpenDeposit={() => setDepositModalOpen(true)}
+              onOpenAuth={() => openAuthModal('signin')}
+              onOpenDeposit={handleOpenDeposit}
               onOrderSuccess={handleOrderSuccess}
             />
           </div>
@@ -575,8 +633,13 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
 
       <AuthModal
         isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setAuthNotice(null);
+        }}
         onAuthSuccess={handleAuthSuccess}
+        notice={authNotice}
+        initialMode={authModalMode}
       />
 
       <OnrampModal
@@ -584,7 +647,10 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
         token={session.token}
         onClose={() => setDepositModalOpen(false)}
         onDepositSuccess={handleDepositSuccess}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAuth={() => {
+          setDepositModalOpen(false);
+          openAuthModal('signin', 'Sign in to deposit collateral.');
+        }}
       />
 
       {isAdmin && (
