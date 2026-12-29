@@ -1,7 +1,9 @@
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { AccountNotifications } from "./components/AccountNotifications";
 import { AnimatedInput } from "./components/ui/interactions";
 import { ToastStack } from './components/ui/interactions';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BrowserRouter,
   Routes,
@@ -21,22 +23,27 @@ import {
   useAdminAccess,
 } from './hooks/useAdminAccess';
 import {
-  apiGetInsuranceFund,
-  apiGetLiquidations,
-  apiGetAccount,
-  apiOnramp,
-  isAuthenticated,
-  safeApiCall,
-} from './services/api';
-import { MarketDataClient } from './services/websocket';
+  applyUserSnapshotToQueryCache,
+  clearPrivateExchangeState,
+  useAccountQuery,
+  useInsuranceFundQuery,
+  useLiquidationsQuery,
+  useOnrampMutation,
+} from './hooks/useExchangeQueries';
+import { queryClient } from './lib/queryClient';
+import { isAuthenticated } from './services/api';
 import {
+  disconnectMarketSocket,
+  ensureMarketSocketConnected,
+  updateMarketSocketAuth,
+  useMarketStore,
+} from './stores/marketStore';
+import {
+  computeHyperliquidRisk,
   formatPrice,
   formatSize,
   formatUsd,
   mapEnginePositionToPosition,
-  type InsuranceFundSnapshot,
-  type LiquidationRecord,
-  type Position,
 } from './types/exchange';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 
@@ -221,70 +228,101 @@ const ProfilePage: React.FC = () => {
   const [profileAmount, setProfileAmount] = useState('100');
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const accountRevision = useRef(0);
-  const [availableBalance, setAvailableBalance] = useState(0);
-  const [lockedBalance, setLockedBalance] = useState(0);
-  const [positions, setPositions] = useState<Position[]>([]);
-  const [liquidations, setLiquidations] = useState<LiquidationRecord[]>([]);
-  const [insuranceFund, setInsuranceFund] = useState<InsuranceFundSnapshot | null>(null);
+  const [token, setToken] = useState<string | null>(() =>
+    isAuthenticated() ? localStorage.getItem('perps_token') : null
+  );
 
   const username = localStorage.getItem('perps_username') || 'Trader';
+  const accountQuery = useAccountQuery(token);
+  const insuranceFundQuery = useInsuranceFundQuery();
+  const liquidationsQuery = useLiquidationsQuery(token, 50);
+  const onrampMutation = useOnrampMutation(token);
+  const busy = onrampMutation.isPending;
 
-  const loadAccountAndRisk = useCallback(async () => {
-    const token = localStorage.getItem('perps_token');
-    const [ifData] = await safeApiCall(apiGetInsuranceFund());
-    if (ifData) setInsuranceFund(ifData.insuranceFund);
-
-    if (!token) return;
-    const revision = ++accountRevision.current;
-    const [accountData] = await safeApiCall(apiGetAccount(token));
-    if (accountData && accountRevision.current === revision && localStorage.getItem('perps_token') === token) {
-      setAvailableBalance(Number(accountData.account.availableBalance));
-      setLockedBalance(Number(accountData.account.lockedBalance));
-      setPositions(accountData.account.positions.map((pos) => mapEnginePositionToPosition(pos)));
-    }
-    const [liqData] = await safeApiCall(apiGetLiquidations(token, { limit: 50 }));
-    if (liqData) {
-      setLiquidations(liqData.liquidations);
-    }
-  }, []);
+  const marketStatsBySymbol = useMarketStore(
+    useShallow((state) => state.marketStatsBySymbol)
+  );
 
   useEffect(() => {
-    void loadAccountAndRisk();
-    const client = new MarketDataClient();
-    client.onConnectionChange((connected) => {
-      if (connected) void loadAccountAndRisk();
+    const sync = () => {
+      setToken(isAuthenticated() ? localStorage.getItem('perps_token') : null);
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'perps_token' || e.key === null) sync();
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('perps:auth-changed', sync);
+    window.addEventListener('perps:auth-expired', sync);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('perps:auth-changed', sync);
+      window.removeEventListener('perps:auth-expired', sync);
+    };
+  }, []);
+
+  const availableBalance = Number(accountQuery.data?.account.availableBalance ?? 0);
+  const lockedBalance = Number(accountQuery.data?.account.lockedBalance ?? 0);
+  const insuranceFund = insuranceFundQuery.data ?? null;
+  const liquidations = liquidationsQuery.data ?? [];
+
+  const positions = useMemo(() => {
+    const raw = accountQuery.data?.account.positions ?? [];
+    return raw.map((pos) => {
+      const stats = marketStatsBySymbol[pos.symbol] ?? marketStatsBySymbol[pos.marketId];
+      const maxLev = stats?.maxLeverage ?? 50;
+      const mapped = mapEnginePositionToPosition(pos, maxLev);
+      const liveMark = stats?.markPrice;
+      if (liveMark !== null && liveMark !== undefined && liveMark > 0) {
+        const pnl =
+          mapped.side === 'long'
+            ? (liveMark - mapped.entryPrice) * mapped.size
+            : (mapped.entryPrice - liveMark) * mapped.size;
+        const pnlPercent = mapped.margin > 0 ? (pnl / mapped.margin) * 100 : 0;
+        const risk = computeHyperliquidRisk({
+          side: mapped.side,
+          qty: mapped.size,
+          entryPrice: mapped.entryPrice,
+          isolatedMargin: mapped.margin,
+          markPrice: liveMark,
+          maxLeverage: maxLev,
+        });
+        return {
+          ...mapped,
+          markPrice: liveMark,
+          pnl,
+          pnlPercent,
+          liquidationPrice: risk.liquidationPrice,
+          bankruptcyPrice: risk.bankruptcyPrice,
+        };
+      }
+      return mapped;
     });
-    client.onUserSnapshot((snap) => {
-      accountRevision.current += 1;
-      setAvailableBalance(parseFloat(snap.availableBalance) || 0);
-      setLockedBalance(parseFloat(snap.lockedBalance) || 0);
-      setPositions(snap.positions.map((pos) => mapEnginePositionToPosition(pos)));
-    });
-    client.connect({ token: localStorage.getItem('perps_token') });
-    return () => client.disconnect();
-  }, [loadAccountAndRisk]);
+  }, [accountQuery.data, marketStatsBySymbol]);
+
+  const loadAccountAndRisk = async () => {
+    await Promise.all([
+      insuranceFundQuery.refetch(),
+      ...(token ? [accountQuery.refetch(), liquidationsQuery.refetch()] : []),
+    ]);
+  };
 
   const submitOnramp = async (e: React.FormEvent) => {
     e.preventDefault();
-    const token = localStorage.getItem('perps_token');
-    if (!token) {
+    const activeToken = isAuthenticated() ? localStorage.getItem('perps_token') : null;
+    if (!activeToken) {
       setAuthOpen(true);
       return;
     }
-    setBusy(true);
     setProfileMessage('');
     setProfileError('');
     try {
-      const data = await apiOnramp(token, profileAmount, () => setProfileMessage('Operation is pending'));
+      const data = await onrampMutation.mutateAsync({
+        amount: profileAmount,
+        onPending: () => setProfileMessage('Operation is pending'),
+      });
       setProfileMessage(data.message || 'Balance deposited');
-      await loadAccountAndRisk();
     } catch (e: any) {
       setProfileError(e?.message || 'Deposit failed');
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -498,27 +536,50 @@ const ProfilePage: React.FC = () => {
 
 const RouteSurface: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { pathname } = useLocation();
+  const qc = useQueryClient();
   const [token, setToken] = useState<string | null>(() =>
     isAuthenticated() ? localStorage.getItem('perps_token') : null
   );
 
   useEffect(() => {
     const syncToken = () => {
-      setToken(isAuthenticated() ? localStorage.getItem('perps_token') : null);
+      const nextToken = isAuthenticated() ? localStorage.getItem('perps_token') : null;
+      setToken(nextToken);
+      updateMarketSocketAuth(nextToken);
+    };
+    const handleExpired = () => {
+      setToken(null);
+      clearPrivateExchangeState(qc);
     };
     syncToken();
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'perps_token' || e.key === null) syncToken();
     };
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('perps:auth-expired', syncToken);
+    window.addEventListener('perps:auth-expired', handleExpired);
     window.addEventListener('perps:auth-changed', syncToken);
     return () => {
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('perps:auth-expired', syncToken);
+      window.removeEventListener('perps:auth-expired', handleExpired);
       window.removeEventListener('perps:auth-changed', syncToken);
     };
-  }, [pathname]);
+  }, [pathname, qc]);
+
+  useEffect(() => {
+    const initialToken = isAuthenticated() ? localStorage.getItem('perps_token') : null;
+    ensureMarketSocketConnected({
+      token: initialToken,
+      onUserSnapshot: (snapshot) => applyUserSnapshotToQueryCache(qc, snapshot),
+      onReconnect: () => {
+        if (isAuthenticated()) {
+          void qc.invalidateQueries({ queryKey: ['account'] });
+        }
+      },
+    });
+    return () => {
+      disconnectMarketSocket();
+    };
+  }, [qc]);
 
   return (
     <div className={pathname === '/' || pathname === '/index.html' ? 'public-surface' : 'app-surface'}>
@@ -534,52 +595,54 @@ const FallbackRoute: React.FC = () => (
 
 export const App: React.FC = () => {
   return (
-    <BrowserRouter>
-      <RouteSurface>
-      <ToastStack />
-      <Routes>
-        <Route path="/" element={<LandingPageWrapper />} />
-        <Route path="/index.html" element={<Navigate to="/" replace />} />
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <RouteSurface>
+        <ToastStack />
+        <Routes>
+          <Route path="/" element={<LandingPageWrapper />} />
+          <Route path="/index.html" element={<Navigate to="/" replace />} />
 
-        <Route
-          path="/dashboard"
-          element={<BackpackDashboard initialTab="dashboard" />}
-        />
-        <Route
-          path="/markets"
-          element={<BackpackDashboard initialTab="markets" />}
-        />
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute>
-              <AdminRoute>
-                <AdminPage />
-              </AdminRoute>
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            <ProtectedRoute>
-              <ProfilePage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/trade"
-          element={<TradingTerminalWrapper />}
-        />
-        <Route
-          path="/:marketSlug"
-          element={<TradingTerminalWrapper />}
-        />
+          <Route
+            path="/dashboard"
+            element={<BackpackDashboard initialTab="dashboard" />}
+          />
+          <Route
+            path="/markets"
+            element={<BackpackDashboard initialTab="markets" />}
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <AdminRoute>
+                  <AdminPage />
+                </AdminRoute>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/trade"
+            element={<TradingTerminalWrapper />}
+          />
+          <Route
+            path="/:marketSlug"
+            element={<TradingTerminalWrapper />}
+          />
 
-        <Route path="*" element={<FallbackRoute />} />
-      </Routes>
-      </RouteSurface>
-    </BrowserRouter>
+          <Route path="*" element={<FallbackRoute />} />
+        </Routes>
+        </RouteSurface>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 };
 

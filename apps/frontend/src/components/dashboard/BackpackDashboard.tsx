@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { MarketCards } from './MarketCards';
 import { MatrixFooter, AssetSwap } from '../ui/interactions';
 import { BackpackSidebar } from './BackpackSidebar';
@@ -11,30 +13,27 @@ import { OnrampModal } from '../OnrampModal';
 import { AdminModal } from '../AdminModal';
 import { useAdminAccess } from '../../hooks/useAdminAccess';
 import {
+  clearPrivateExchangeState,
+  logoutAndClearExchangeState,
+  mergeLiveMarkets,
+  useAccountQuery,
+  useCreateOrderMutation,
+  useInsuranceFundQuery,
+  useLiquidationsQuery,
+  useMarketsQuery,
+} from '../../hooks/useExchangeQueries';
+import {
   computeHyperliquidRisk,
-  formatFundingCountdown,
   formatPrice,
   formatSize,
   formatUsd,
   mapEnginePositionToPosition,
-  mergeMarketCatalog,
-  type InsuranceFundSnapshot,
-  type LiquidationRecord,
   type MarketInfo,
   type Position,
-  type UserSnapshotEvent,
 } from '../../types/exchange';
 import { motion } from 'framer-motion';
-import {
-  apiCreateOrder,
-  apiGetMarkets,
-  apiGetInsuranceFund,
-  apiGetLiquidations,
-  apiGetAccount,
-  isAuthenticated,
-  safeApiCall,
-} from '../../services/api';
-import { MarketDataClient } from '../../services/websocket';
+import { isAuthenticated } from '../../services/api';
+import { updateMarketSocketAuth, useMarketStore } from '../../stores/marketStore';
 import { AlertTriangle, Layers, RefreshCw, ShieldCheck } from 'lucide-react';
 
 interface BackpackDashboardProps {
@@ -48,6 +47,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const qc = useQueryClient();
 
   const [currentTab, setCurrentTab] = useState<'dashboard' | 'markets' | 'risk'>(() => {
     if (location.pathname === '/markets') return 'markets';
@@ -67,31 +67,30 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const [username, setUsername] = useState<string | null>(() =>
     isAuthenticated() ? localStorage.getItem('perps_username') : null
   );
-  const [balance, setBalance] = useState<number>(0);
-  const [availableMargin, setAvailableMargin] = useState<number>(0);
-  const [lockedMargin, setLockedMargin] = useState<number>(0);
-  const [markets, setMarkets] = useState<MarketInfo[]>([]);
-  const [positions, setPositions] = useState<Position[]>([]);
-  const [insuranceFund, setInsuranceFund] = useState<InsuranceFundSnapshot | null>(null);
-  const [liquidations, setLiquidations] = useState<LiquidationRecord[]>([]);
-  const [isWsConnected, setIsWsConnected] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [closingPosId, setClosingPosId] = useState<string | null>(null);
   const [riskError, setRiskError] = useState<string | null>(null);
   const { isAdmin } = useAdminAccess(token);
+
+  const marketsQuery = useMarketsQuery();
+  const insuranceFundQuery = useInsuranceFundQuery();
+  const accountQuery = useAccountQuery(token);
+  const liquidationsQuery = useLiquidationsQuery(token, 50);
+  const createOrderMutation = useCreateOrderMutation(token);
+
+  const { isWsConnected, marketStatsBySymbol, setWatchedSymbols } = useMarketStore(
+    useShallow((state) => ({
+      isWsConnected: state.isWsConnected,
+      marketStatsBySymbol: state.marketStatsBySymbol,
+      setWatchedSymbols: state.setWatchedSymbols,
+    }))
+  );
 
   useEffect(() => {
     if (!isAdmin && adminOpen) {
       setAdminOpen(false);
     }
   }, [isAdmin, adminOpen]);
-
-  const clientRef = useRef<MarketDataClient | null>(null);
-  const accountRevision = useRef(0);
-  const marketsRef = useRef<MarketInfo[]>([]);
-
-  useEffect(() => {
-    marketsRef.current = markets;
-  }, [markets]);
 
   useEffect(() => {
     if (location.pathname === '/markets') {
@@ -103,27 +102,59 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     }
   }, [location.pathname, initialTab]);
 
+  const catalogMarkets = marketsQuery.data ?? [];
+  const markets = useMemo(
+    () => mergeLiveMarkets(catalogMarkets, marketStatsBySymbol, nowMs),
+    [catalogMarkets, marketStatsBySymbol, nowMs]
+  );
+
+  const availableMargin = parseFloat(accountQuery.data?.account.availableBalance ?? '0') || 0;
+  const lockedMargin = parseFloat(accountQuery.data?.account.lockedBalance ?? '0') || 0;
+  const balance = availableMargin + lockedMargin;
+  const insuranceFund = insuranceFundQuery.data ?? null;
+  const liquidations = liquidationsQuery.data ?? [];
+
+  const positions = useMemo(() => {
+    const raw = accountQuery.data?.account.positions ?? [];
+    return raw.map((pos) => {
+      const stats = marketStatsBySymbol[pos.symbol] ?? marketStatsBySymbol[pos.marketId];
+      const maxLev =
+        markets.find((m) => m.id === pos.marketId)?.maxLeverage ||
+        stats?.maxLeverage ||
+        50;
+      const mapped = mapEnginePositionToPosition(pos, maxLev);
+      const liveMark = stats?.markPrice;
+      if (liveMark !== null && liveMark !== undefined && liveMark > 0) {
+        const pnl =
+          mapped.side === 'long'
+            ? (liveMark - mapped.entryPrice) * mapped.size
+            : (mapped.entryPrice - liveMark) * mapped.size;
+        const pnlPercent = mapped.margin > 0 ? (pnl / mapped.margin) * 100 : 0;
+        const risk = computeHyperliquidRisk({
+          side: mapped.side,
+          qty: mapped.size,
+          entryPrice: mapped.entryPrice,
+          isolatedMargin: mapped.margin,
+          markPrice: liveMark,
+          maxLeverage: maxLev,
+        });
+        return {
+          ...mapped,
+          markPrice: liveMark,
+          pnl,
+          pnlPercent,
+          liquidationPrice: risk.liquidationPrice,
+          bankruptcyPrice: risk.bankruptcyPrice,
+        };
+      }
+      return mapped;
+    });
+  }, [accountQuery.data, marketStatsBySymbol, markets]);
+
   const unrealizedPnl = useMemo(
     () => positions.reduce((sum, p) => sum + p.pnl, 0),
     [positions]
   );
-
-  const applyAccountSnapshot = useCallback((snapshot: UserSnapshotEvent) => {
-    accountRevision.current += 1;
-    const available = parseFloat(snapshot.availableBalance) || 0;
-    const locked = parseFloat(snapshot.lockedBalance) || 0;
-    setAvailableMargin(available);
-    setLockedMargin(locked);
-    setBalance(available + locked);
-    setPositions(
-      snapshot.positions.map((pos) =>
-        mapEnginePositionToPosition(
-          pos,
-          marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
-        )
-      )
-    );
-  }, []);
 
   const openAuth = useCallback(
     (mode: 'signin' | 'signup' = 'signin', notice: string | null = null) => {
@@ -135,54 +166,21 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   );
 
   const clearAuthState = useCallback(() => {
-    accountRevision.current += 1;
     setToken(null);
     setUsername(null);
-    setBalance(0);
-    setAvailableMargin(0);
-    setLockedMargin(0);
-    setPositions([]);
-    setLiquidations([]);
     setDepositOpen(false);
     setAdminOpen(false);
-    clientRef.current?.setAuthToken(null);
-  }, []);
+    clearPrivateExchangeState(qc);
+  }, [qc]);
 
   const fetchDashboardData = useCallback(async () => {
     const savedToken = isAuthenticated() ? localStorage.getItem('perps_token') : null;
-
-    const [marketsRes, ifRes] = await Promise.all([
-      safeApiCall(apiGetMarkets()),
-      safeApiCall(apiGetInsuranceFund()),
+    await Promise.all([
+      marketsQuery.refetch(),
+      insuranceFundQuery.refetch(),
+      ...(savedToken ? [accountQuery.refetch(), liquidationsQuery.refetch()] : []),
     ]);
-
-    const [mktData] = marketsRes;
-    if (mktData && Array.isArray(mktData.markets)) {
-      setMarkets((prev) => mergeMarketCatalog(prev, mktData.markets!));
-    }
-
-    const [ifData] = ifRes;
-    if (ifData) {
-      setInsuranceFund(ifData.insuranceFund);
-    }
-
-    if (!savedToken) return;
-
-    const revision = ++accountRevision.current;
-    const [accountRes] = await safeApiCall(apiGetAccount(savedToken));
-    if (
-      accountRes &&
-      accountRevision.current === revision &&
-      localStorage.getItem('perps_token') === savedToken
-    ) {
-      applyAccountSnapshot(accountRes.account);
-    }
-
-    const [liqRes] = await safeApiCall(apiGetLiquidations(savedToken, { limit: 50 }));
-    if (liqRes && localStorage.getItem('perps_token') === savedToken) {
-      setLiquidations(liqRes.liquidations);
-    }
-  }, [applyAccountSnapshot]);
+  }, [marketsQuery, insuranceFundQuery, accountQuery, liquidationsQuery]);
 
   useEffect(() => {
     const syncAuth = () => {
@@ -194,7 +192,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
       const nextUsername = localStorage.getItem('perps_username');
       setToken(nextToken);
       setUsername(nextUsername);
-      clientRef.current?.setAuthToken(nextToken);
+      updateMarketSocketAuth(nextToken);
     };
 
     const handleStorage = (e: StorageEvent) => {
@@ -211,119 +209,25 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     };
   }, [clearAuthState]);
 
+  const watchedSymbolsKey = catalogMarkets.map((m) => m.symbol).join('|');
   useEffect(() => {
-    void fetchDashboardData();
-  }, [token, fetchDashboardData]);
-
-  // Live WS for all market depths + private balance/positions
-  useEffect(() => {
-    const client = new MarketDataClient();
-    clientRef.current = client;
-
-    client.onConnectionChange((connected) => {
-      setIsWsConnected(connected);
-      if (connected) void fetchDashboardData();
-    });
-
-    client.onOrderbook((data) => {
-      setMarkets((prev) =>
-        prev.map((market) => {
-          if (market.id !== data.marketId && market.symbol !== data.symbol) return market;
-          const nextMark = data.markPrice ?? market.markPrice;
-          const nextHistory =
-            nextMark > 0
-              ? [...(market.priceHistory ?? []).slice(-23), nextMark]
-              : market.priceHistory ?? [];
-          return {
-            ...market,
-            markPrice: nextMark,
-            indexPrice: data.indexPrice ?? market.indexPrice,
-            lastTradedPrice: data.lastTradedPrice ?? market.lastTradedPrice,
-            isOracleHealthy: data.isOracleHealthy ?? market.isOracleHealthy,
-            fundingRate: data.fundingRate ?? market.fundingRate,
-            fundingPeriodHours: data.fundingPeriodHours ?? market.fundingPeriodHours,
-            nextFundingTime: data.nextFundingTime ?? market.nextFundingTime,
-            fundingCountdown:
-              data.nextFundingTime != null
-                ? formatFundingCountdown(data.nextFundingTime)
-                : market.fundingCountdown,
-            maxLeverage: data.maxLeverage ?? market.maxLeverage,
-            priceHistory: nextHistory,
-          };
-        })
-      );
-
-      if (data.markPrice !== null && data.markPrice > 0) {
-        const liveMark = data.markPrice;
-        setPositions((prev) =>
-          prev.map((pos) => {
-            if (pos.marketId !== data.marketId && pos.symbol !== data.symbol) return pos;
-            const pnl =
-              pos.side === 'long'
-                ? (liveMark - pos.entryPrice) * pos.size
-                : (pos.entryPrice - liveMark) * pos.size;
-            const pnlPercent = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
-            const risk = computeHyperliquidRisk({
-              side: pos.side,
-              qty: pos.size,
-              entryPrice: pos.entryPrice,
-              isolatedMargin: pos.margin,
-              markPrice: liveMark,
-              maxLeverage: data.maxLeverage ?? 50,
-            });
-            return {
-              ...pos,
-              markPrice: liveMark,
-              pnl,
-              pnlPercent,
-              liquidationPrice: risk.liquidationPrice,
-              bankruptcyPrice: risk.bankruptcyPrice,
-            };
-          })
-        );
-      }
-    });
-
-    client.onUserSnapshot(applyAccountSnapshot);
-
-    client.connect({
-      watchSymbols: marketsRef.current.map((m) => m.symbol),
-      token: isAuthenticated() ? localStorage.getItem('perps_token') : null,
-    });
-
-    return () => {
-      client.disconnect();
-    };
-  }, []);
-
-  const watchedSymbolsKey = markets.map((m) => m.symbol).join('|');
-  useEffect(() => {
-    clientRef.current?.setWatchedMarkets(
-      watchedSymbolsKey ? watchedSymbolsKey.split('|') : []
-    );
-  }, [watchedSymbolsKey]);
+    setWatchedSymbols(watchedSymbolsKey ? watchedSymbolsKey.split('|') : []);
+  }, [watchedSymbolsKey, setWatchedSymbols]);
 
   // Countdown tick
   useEffect(() => {
     const timer = setInterval(() => {
-      const now = Date.now();
-      setMarkets((prev) =>
-        prev.map((m) =>
-          m.nextFundingTime != null
-            ? { ...m, fundingCountdown: formatFundingCountdown(m.nextFundingTime, now) }
-            : m
-        )
-      );
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('perps_token');
-    localStorage.removeItem('perps_username');
-    localStorage.removeItem('perps_userId');
-    window.dispatchEvent(new Event('perps:auth-changed'));
-    clearAuthState();
+    logoutAndClearExchangeState(qc);
+    setToken(null);
+    setUsername(null);
+    setDepositOpen(false);
+    setAdminOpen(false);
     if (onNavigate) onNavigate('/');
     else navigate('/');
   };
@@ -333,13 +237,11 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     setUsername(newUsername);
     setAuthOpen(false);
     setAuthNotice(null);
-    clientRef.current?.setAuthToken(newToken);
-    void fetchDashboardData();
+    updateMarketSocketAuth(newToken);
   };
 
   const handleDepositSuccess = () => {
     setDepositOpen(false);
-    void fetchDashboardData();
   };
 
   const handleOpenDeposit = () => {
@@ -375,18 +277,18 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     try {
       const maxLev = markets.find((m) => m.id === pos.marketId)?.maxLeverage || 50;
       const clampedLev = Math.min(Math.max(1, Math.round(pos.leverage)), maxLev);
-      const res = await apiCreateOrder(token, {
-        marketId: pos.marketId,
-        orderType: 'market',
-        time_in_force: 'ioc',
-        side: pos.side === 'long' ? 'sell' : 'buy',
-        qty: String(pos.size),
-        leverage: String(clampedLev),
+      const res = await createOrderMutation.mutateAsync({
+        params: {
+          marketId: pos.marketId,
+          orderType: 'market',
+          time_in_force: 'ioc',
+          side: pos.side === 'long' ? 'sell' : 'buy',
+          qty: String(pos.size),
+          leverage: String(clampedLev),
+        },
       });
       if (res.message === 'Order did not complete') {
         setRiskError('No resting liquidity within ±2.5% mark price bound to close position.');
-      } else {
-        await fetchDashboardData();
       }
     } catch (err: any) {
       setRiskError(err?.message || 'Unable to close position.');

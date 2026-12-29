@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, apiGetCurrentUser, isTokenValid } from '../services/api';
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError, isTokenValid } from '../services/api';
+import { useCurrentUserQuery } from './useExchangeQueries';
 
 export type AdminAccessStatus = 'loading' | 'allowed' | 'denied' | 'error';
 
@@ -33,91 +34,67 @@ export function canShowAdminControls(status: AdminAccessStatus): boolean {
   return status === 'allowed';
 }
 
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem('perps_token');
+  } catch {
+    return null;
+  }
+}
+
 export function useAdminAccess(explicitToken?: string | null) {
-  const resolveToken = useCallback(() => {
-    if (explicitToken !== undefined) {
-      return explicitToken;
-    }
-    try {
-      return localStorage.getItem('perps_token');
-    } catch {
-      return null;
-    }
-  }, [explicitToken]);
-
-  const [status, setStatus] = useState<AdminAccessStatus>(() => {
-    const initialToken = resolveToken();
-    return initialToken && isTokenValid(initialToken) ? 'loading' : 'denied';
-  });
-
-  const revisionRef = useRef(0);
-  const verifiedTokenRef = useRef<string | null>(null);
-
-  const checkAccess = useCallback(async () => {
-    const token = resolveToken();
-    const revision = ++revisionRef.current;
-
-    if (!token || !isTokenValid(token)) {
-      verifiedTokenRef.current = null;
-      setStatus('denied');
-      return;
-    }
-
-    if (verifiedTokenRef.current !== token) {
-      setStatus('loading');
-    }
-
-    try {
-      const { user } = await apiGetCurrentUser(token);
-      if (revisionRef.current !== revision) {
-        return;
-      }
-      if (user.isAdmin === true) {
-        verifiedTokenRef.current = token;
-        setStatus('allowed');
-      } else {
-        verifiedTokenRef.current = null;
-        setStatus('denied');
-      }
-    } catch (err) {
-      if (revisionRef.current !== revision) {
-        return;
-      }
-      verifiedTokenRef.current = null;
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setStatus('denied');
-      } else {
-        setStatus('error');
-      }
-    }
-  }, [resolveToken]);
+  const [storedToken, setStoredToken] = useState<string | null>(() => readStoredToken());
 
   useEffect(() => {
-    void checkAccess();
-
+    if (explicitToken !== undefined) return;
+    const sync = () => setStoredToken(readStoredToken());
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'perps_token' || e.key === null) {
-        void checkAccess();
-      }
+      if (e.key === 'perps_token' || e.key === null) sync();
     };
-    const handleAuthExpired = () => {
-      revisionRef.current += 1;
-      verifiedTokenRef.current = null;
-      setStatus('denied');
-    };
-
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('perps:auth-expired', handleAuthExpired);
+    window.addEventListener('perps:auth-changed', sync);
+    window.addEventListener('perps:auth-expired', sync);
     return () => {
-      revisionRef.current += 1;
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('perps:auth-expired', handleAuthExpired);
+      window.removeEventListener('perps:auth-changed', sync);
+      window.removeEventListener('perps:auth-expired', sync);
     };
-  }, [checkAccess]);
+  }, [explicitToken]);
+
+  const token = explicitToken !== undefined ? explicitToken : storedToken;
+  const hasValidToken = Boolean(token && isTokenValid(token));
+  const { data, isPending, isError, error, refetch } = useCurrentUserQuery(
+    hasValidToken ? token : null
+  );
+
+  let status: AdminAccessStatus;
+  if (!hasValidToken) {
+    status = 'denied';
+  } else if (data) {
+    status = data.user.isAdmin === true ? 'allowed' : 'denied';
+  } else if (isError) {
+    status =
+      error instanceof ApiError && (error.status === 401 || error.status === 403)
+        ? 'denied'
+        : 'error';
+  } else if (isPending) {
+    status = 'loading';
+  } else {
+    status = 'denied';
+  }
+
+  const refresh = useCallback(async () => {
+    if (explicitToken === undefined) {
+      setStoredToken(readStoredToken());
+    }
+    if (hasValidToken) {
+      await refetch();
+    }
+  }, [explicitToken, hasValidToken, refetch]);
 
   return {
     status,
     isAdmin: canShowAdminControls(status),
-    refresh: checkAccess,
+    refresh,
   };
 }

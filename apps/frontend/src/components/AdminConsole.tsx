@@ -3,15 +3,18 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import React, { useEffect, useState } from 'react';
 import {
-  apiGetCurrentUser,
-  apiAdminCreateMarket,
-  apiAdminLaunchMarket,
-  apiAdminRetryMarket,
-  apiGetDashboard,
   EXCHANGE_FEED_SPECS,
+  isTokenValid,
   validateFeedsClient,
 } from '../services/api';
-import type { ExchangeId, MarketCatalogItem, MarketFeedConfig } from '../types/exchange';
+import { useAdminAccess } from '../hooks/useAdminAccess';
+import {
+  useAdminCreateMarketMutation,
+  useAdminLaunchMarketMutation,
+  useAdminRetryMarketMutation,
+  useMarketsQuery,
+} from '../hooks/useExchangeQueries';
+import type { ExchangeId, MarketFeedConfig } from '../types/exchange';
 import {
   AlertCircle,
   Check,
@@ -102,7 +105,17 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [activeTab, setActiveTab] = useState<'create' | 'retry' | 'launch'>('create');
   const [selectedPreset, setSelectedPreset] = useState<PresetKey | null>('SOL');
   const [adminSecret, setAdminSecret] = useState('');
-  const [access, setAccess] = useState<'loading' | 'allowed' | 'denied' | 'error'>('loading');
+
+  const rawToken = (() => {
+    try {
+      return localStorage.getItem('perps_token');
+    } catch {
+      return null;
+    }
+  })();
+  const token = rawToken && isTokenValid(rawToken) ? rawToken : null;
+  const { status: access } = useAdminAccess(token);
+  const { data: catalogMarkets = [] } = useMarketsQuery();
 
   const [slug, setSlug] = useState(PRESETS.SOL.slug);
   const [symbol, setSymbol] = useState(PRESETS.SOL.symbol);
@@ -110,41 +123,25 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [feeds, setFeeds] = useState<MarketFeedConfig[]>(PRESETS.SOL.feeds);
 
   const [marketId, setMarketId] = useState('');
-  const [catalogMarkets, setCatalogMarkets] = useState<MarketCatalogItem[]>([]);
 
-  const [loading, setLoading] = useState(false);
+  const createMarketMutation = useAdminCreateMarketMutation(token, adminSecret.trim());
+  const retryMarketMutation = useAdminRetryMarketMutation(token, adminSecret.trim());
+  const launchMarketMutation = useAdminLaunchMarketMutation(token, adminSecret.trim());
+  const loading =
+    createMarketMutation.isPending ||
+    retryMarketMutation.isPending ||
+    launchMarketMutation.isPending;
+
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const fetchCatalog = async () => {
-    const token = localStorage.getItem('perps_token');
-    if (!token) return;
-    try {
-      const data = await apiGetDashboard(token);
-      if (Array.isArray(data.markets)) {
-        setCatalogMarkets(data.markets);
-        if (!marketId && data.markets.length > 0) {
-          setMarketId(data.markets[0].id);
-        }
-      }
-    } catch {
-      // ignore catalog fetch errors in admin console
-    }
-  };
-
   useEffect(() => {
-    let active = true;
-    const token = localStorage.getItem('perps_token');
-    if (!token) { setAccess('denied'); return; }
-    void apiGetCurrentUser(token).then(({ user }) => {
-      if (!active) return;
-      setAccess(user.isAdmin ? 'allowed' : 'denied');
-      if (user.isAdmin) void fetchCatalog();
-    }).catch(() => { if (active) setAccess('error'); });
-    return () => { active = false; };
-  }, []);
+    if (!marketId && catalogMarkets.length > 0) {
+      setMarketId(catalogMarkets[0].id);
+    }
+  }, [marketId, catalogMarkets]);
 
   const loadPreset = (preset: PresetKey) => {
     setSelectedPreset(preset);
@@ -231,9 +228,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       return;
     }
 
-    setLoading(true);
     try {
-      const res = await apiAdminCreateMarket(localStorage.getItem('perps_token') ?? '', adminSecret.trim(), {
+      const res = await createMarketMutation.mutateAsync({
         slug: slug.trim(),
         symbol: symbol.trim(),
         imageUrl: imageUrl.trim(),
@@ -243,18 +239,16 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           httpsURL: f.httpsURL.trim(),
           wssURL: f.wssURL.trim(),
         })),
-      }, () => setSuccessMsg('Operation is pending'));
+        onPending: () => setSuccessMsg('Operation is pending'),
+      });
 
       const newId = res.marketId || '';
       setLastCreatedId(newId);
       if (newId) setMarketId(newId);
       setSuccessMsg(res.message || 'Market created successfully!');
-      await fetchCatalog();
       onMarketMutated?.();
     } catch (err: any) {
       setError(err?.message || 'Failed to create market');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -272,15 +266,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       return;
     }
 
-    setLoading(true);
     try {
-      const res = await apiAdminRetryMarket(localStorage.getItem('perps_token') ?? '', adminSecret.trim(), marketId.trim(), () => setSuccessMsg('Operation is pending'));
+      const res = await retryMarketMutation.mutateAsync({
+        marketId: marketId.trim(),
+        onPending: () => setSuccessMsg('Operation is pending'),
+      });
       setSuccessMsg(res.message || 'Market initialization retried successfully');
       onMarketMutated?.();
     } catch (err: any) {
       setError(err?.message || 'Failed to retry market initialization');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -298,15 +292,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       return;
     }
 
-    setLoading(true);
     try {
-      const res = await apiAdminLaunchMarket(localStorage.getItem('perps_token') ?? '', adminSecret.trim(), marketId.trim(), () => setSuccessMsg('Operation is pending'));
+      const res = await launchMarketMutation.mutateAsync({
+        marketId: marketId.trim(),
+        onPending: () => setSuccessMsg('Operation is pending'),
+      });
       setSuccessMsg(res.message || 'Market launched and user balances seeded');
       onMarketMutated?.();
     } catch (err: any) {
       setError(err?.message || 'Failed to launch market');
-    } finally {
-      setLoading(false);
     }
   };
 

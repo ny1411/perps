@@ -25,26 +25,24 @@ function parseOptionalNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function formatTradeTime(rawTime: unknown): string {
+function parseTradeTimestampMs(rawTime: unknown): number {
   if (typeof rawTime === 'string' && rawTime.trim()) {
     const parsed = Date.parse(rawTime);
     if (Number.isFinite(parsed)) {
-      return new Date(parsed).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      });
+      return parsed;
     }
-    return rawTime;
   }
   if (typeof rawTime === 'number' && Number.isFinite(rawTime)) {
-    return new Date(rawTime).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    return rawTime;
   }
-  return new Date().toLocaleTimeString([], {
+  return Date.now();
+}
+
+function formatTradeTime(rawTime: unknown, timestampMs: number): string {
+  if (typeof rawTime === 'string' && rawTime.trim() && !Number.isFinite(Date.parse(rawTime))) {
+    return rawTime;
+  }
+  return new Date(timestampMs).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -438,6 +436,8 @@ export class MarketDataClient {
       return;
     }
 
+    const timestampMs = parseTradeTimestampMs(data.time);
+
     this.onTradeCallback?.({
       id: typeof data.id === 'string' ? data.id : `trade-${Date.now()}-${Math.random()}`,
       marketId: typeof data.marketId === 'string' ? data.marketId : undefined,
@@ -445,7 +445,8 @@ export class MarketDataClient {
       price,
       size,
       side: data.side === 'sell' ? 'sell' : 'buy',
-      time: formatTradeTime(data.time),
+      time: formatTradeTime(data.time, timestampMs),
+      timestampMs,
     });
   }
 

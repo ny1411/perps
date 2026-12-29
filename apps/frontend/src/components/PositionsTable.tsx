@@ -12,7 +12,7 @@ import {
   type Trade,
   type UserBalance,
 } from '../types/exchange';
-import { apiCancelOrder } from '../services/api';
+import { useCancelOrderMutation } from '../hooks/useExchangeQueries';
 import {
   AlertTriangle,
   CheckCircle,
@@ -65,6 +65,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [closingPosId, setClosingPosId] = useState<string | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const cancelOrderMutation = useCancelOrderMutation(token);
 
   const handleCancel = async (marketId: string, orderId: string) => {
     if (!token) {
@@ -78,7 +79,11 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
     setActionError(null);
     setCancellingOrderId(orderId);
     try {
-      await apiCancelOrder(token, marketId, orderId, () => setActionError('Operation is pending'));
+      await cancelOrderMutation.mutateAsync({
+        marketId,
+        orderId,
+        onPending: () => setActionError('Operation is pending'),
+      });
       setActionError(null);
       notify('Order cancelled', 'success');
       onCancelOrder(orderId);

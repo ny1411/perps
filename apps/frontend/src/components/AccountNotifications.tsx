@@ -1,51 +1,47 @@
-import { useEffect } from "react";
-import { apiGetLiquidations, decodeJwt } from "../services/api";
-import { notify } from "./ui/interactions";
+import { useEffect, useRef } from 'react';
+import { useLiquidationsQuery } from '../hooks/useExchangeQueries';
+import { decodeJwt } from '../services/api';
+import { notify } from './ui/interactions';
 
-// One account-scoped observer survives route changes; initial history is never replayed.
+// One account-scoped observer shares the cached liquidations query; initial history is never replayed.
 export function AccountNotifications({ token }: { token: string | null }) {
+  const seenRef = useRef<Set<string>>(new Set());
+  const seededRef = useRef(false);
+  const lastTokenRef = useRef<string | null>(token);
+
+  if (lastTokenRef.current !== token) {
+    lastTokenRef.current = token;
+    seenRef.current.clear();
+    seededRef.current = false;
+  }
+
+  const { data: liquidations } = useLiquidationsQuery(token, 50, { poll: true });
+
   useEffect(() => {
-    if (!token) return;
-    let cancelled = false,
-      running = false,
-      seeded = false;
-    const seen = new Set<string>();
+    if (!token || !liquidations) return;
+
     const userId = decodeJwt(token)?.userId;
-    const poll = async () => {
-      if (running || cancelled) return;
-      running = true;
-      try {
-        const result = await apiGetLiquidations(token, { limit: 50 });
-        if (cancelled) return;
-        for (const record of result.liquidations) {
-          const fresh = !seen.has(record.id);
-          seen.add(record.id);
-          if (!seeded || !fresh) continue;
-          if (record.userId === userId)
-            notify(
-              `${record.symbol}: ${record.side} position liquidated (${record.qty})`,
-              "error",
-            );
-          const match = record.adlMatches?.find((m) => m.userId === userId);
-          if (match)
-            notify(
-              `${record.symbol}: position auto-deleveraged (${match.qty})`,
-              "error",
-            );
-        }
-        seeded = true;
-      } catch {
-        /* Transient feed failures must not create fabricated account events. */
-      } finally {
-        running = false;
+    for (const record of liquidations) {
+      const fresh = !seenRef.current.has(record.id);
+      seenRef.current.add(record.id);
+      if (!seededRef.current || !fresh) continue;
+
+      if (record.userId === userId) {
+        notify(
+          `${record.symbol}: ${record.side} position liquidated (${record.qty})`,
+          'error'
+        );
       }
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [token]);
+      const match = record.adlMatches?.find((m) => m.userId === userId);
+      if (match) {
+        notify(
+          `${record.symbol}: position auto-deleveraged (${match.qty})`,
+          'error'
+        );
+      }
+    }
+    seededRef.current = true;
+  }, [token, liquidations]);
+
   return null;
 }

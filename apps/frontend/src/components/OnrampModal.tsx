@@ -1,7 +1,7 @@
 import { AnimatedInput } from "./ui/interactions";
 import { PendingLabel } from './ui/interactions';
 import React, { useState } from 'react';
-import { apiOnramp } from '../services/api';
+import { useOnrampMutation } from '../hooks/useExchangeQueries';
 import { X, Wallet, CheckCircle2, AlertCircle, ArrowRight, Coins } from 'lucide-react';
 
 interface OnrampModalProps {
@@ -20,9 +20,10 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
   onOpenAuth,
 }) => {
   const [amount, setAmount] = useState('1000');
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const onrampMutation = useOnrampMutation(token);
+  const loading = onrampMutation.isPending;
 
   if (!isOpen) return null;
 
@@ -42,10 +43,11 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
       return;
     }
 
-    setLoading(true);
-
     try {
-      await apiOnramp(token, amount, () => setError('Operation is pending'));
+      await onrampMutation.mutateAsync({
+        amount,
+        onPending: () => setError('Operation is pending'),
+      });
       setError(null);
       setSuccess(true);
       onDepositSuccess(num);
@@ -55,8 +57,6 @@ export const OnrampModal: React.FC<OnrampModalProps> = ({
       }, 1200);
     } catch (err: any) {
       setError(err?.message || 'Deposit failed');
-    } finally {
-      setLoading(false);
     }
   };
 
