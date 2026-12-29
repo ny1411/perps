@@ -35,6 +35,7 @@ interface PositionsTableProps {
   onClosePosition: (pos: Position) => Promise<void>;
   onRefreshRisk?: () => void;
   onOpenDeposit: () => void;
+  onOpenAuth?: () => void;
 }
 
 type TableTab =
@@ -58,6 +59,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
   onClosePosition,
   onRefreshRisk,
   onOpenDeposit,
+  onOpenAuth,
 }) => {
   const [activeTab, setActiveTab] = useState<TableTab>('positions');
   const [actionError, setActionError] = useState<string | null>(null);
@@ -66,7 +68,11 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
 
   const handleCancel = async (marketId: string, orderId: string) => {
     if (!token) {
-      setActionError('Sign in again to cancel this order.');
+      if (onOpenAuth) {
+        onOpenAuth();
+      } else {
+        setActionError('Sign in again to cancel this order.');
+      }
       return;
     }
     setActionError(null);
@@ -85,6 +91,14 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
   };
 
   const handleClose = async (pos: Position) => {
+    if (!token) {
+      if (onOpenAuth) {
+        onOpenAuth();
+      } else {
+        setActionError('Sign in to close positions.');
+      }
+      return;
+    }
     setActionError(null);
     setClosingPosId(pos.id);
     try {
@@ -210,9 +224,18 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
         {activeTab === 'positions' && (
           <div>
             {positions.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-zinc-500">
-                <Layers className="w-7 h-7 mb-2 opacity-40" />
-                <span>No open positions</span>
+              <div className="flex flex-col items-center justify-center py-8 text-zinc-500 gap-2">
+                <Layers className="w-7 h-7 opacity-40" />
+                <span>{token ? 'No open positions' : 'Sign in to view your open positions'}</span>
+                {!token && onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="mt-1 px-3 py-1 rounded bg-white text-black hover:bg-zinc-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Sign in
+                  </button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -379,9 +402,22 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
         {activeTab === 'liquidations' && (
           <div>
             {liquidations.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-zinc-500">
-                <AlertTriangle className="w-7 h-7 mb-2 opacity-40" />
-                <span>No liquidation or ADL events recorded for your account.</span>
+              <div className="flex flex-col items-center justify-center py-8 text-zinc-500 gap-2">
+                <AlertTriangle className="w-7 h-7 opacity-40" />
+                <span>
+                  {token
+                    ? 'No liquidation or ADL events recorded for your account.'
+                    : 'Sign in to view your liquidation and ADL events.'}
+                </span>
+                {!token && onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="mt-1 px-3 py-1 rounded bg-white text-black hover:bg-zinc-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Sign in
+                  </button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">

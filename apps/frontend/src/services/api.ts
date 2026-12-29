@@ -599,7 +599,19 @@ export async function apiSignIn(username: string, password: string) {
   });
 }
 
-// 3. GET /dashboard
+// 3. GET /markets (public catalog)
+export async function apiGetMarkets() {
+  return request<{
+    status: string;
+    message?: string;
+    markets?: MarketCatalogItem[];
+  }>('/markets', {
+    method: 'GET',
+    retry: 1,
+  });
+}
+
+// 4. GET /dashboard
 export async function apiGetDashboard(token: string) {
   return request<{
     status: string;

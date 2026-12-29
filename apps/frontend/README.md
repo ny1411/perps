@@ -15,12 +15,17 @@ bun run build        # tsc -b && vite build
 bun run check-types  # tsc --noEmit
 ```
 
-Frontend API requests use `/api` (for example, `/api/dashboard`). Vite strips that prefix when forwarding requests to `http://localhost:3000`. Page routes such as `/dashboard` and `/admin` remain with React, including direct navigation and reload. Production hosting must provide the same `/api` forwarding rule.
+Frontend API requests use `/api` (for example, `/api/markets`, `/api/account`). Vite strips that prefix when forwarding requests to `http://localhost:3000`. Page routes such as `/dashboard`, `/markets`, and `/admin` remain with React, including direct navigation and reload. Production hosting must provide the same `/api` forwarding rule.
 
 ## Routes (`src/App.tsx`)
 
-- `/`: `LandingPage` + `AuthModal` (signup/signin against `/auth/signup`, `/auth/signin`, stores JWT in `localStorage` `perps_token` and passes it in header `token`).
-- Protected (`ProtectedRoute`): `/dashboard`, `/markets` (`BackpackDashboard`), `/admin` (`AdminPage` — create, retry, launch markets), `/profile` (`ProfilePage` — `/onramp`), `/trade`, `/:marketSlug` (`TradingTerminal`).
+- Public:
+  - `/`: `LandingPage` + `AuthModal` (signup/signin against `/auth/signup`, `/auth/signin`, stores JWT in `localStorage` `perps_token` and passes it in header `token`).
+  - `/dashboard`, `/markets` (`BackpackDashboard`): publicly browse created markets (`GET /markets`), live orderbook/mark/index/funding feeds (`depth.<symbol>`), and the global insurance fund (`GET /risk/insurance-fund`). Authenticated actions (`GET /account`, `GET /risk/liquidations`, deposits, portfolio navigation, and position actions) prompt `AuthModal` in place when unauthenticated.
+  - `/trade`, `/:marketSlug` (`TradingTerminal`): publicly inspect live charts, orderbooks, recent trades (`depth.<symbol>`, `trade.<symbol>`), and the insurance fund. Submitting orders, percentage sizing, deposits, cancellations, and closing positions prompt `AuthModal` in place when unauthenticated.
+- Protected (`ProtectedRoute`):
+  - `/profile` (`ProfilePage` — `/onramp`, balances, positions, and liquidation history).
+  - `/admin` (`AdminRoute` -> `AdminPage` — create, retry, launch markets).
 
 ## Remaining Implementation & Current Mismatches
 

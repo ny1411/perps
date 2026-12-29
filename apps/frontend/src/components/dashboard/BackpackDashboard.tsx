@@ -27,7 +27,7 @@ import {
 import { motion } from 'framer-motion';
 import {
   apiCreateOrder,
-  apiGetDashboard,
+  apiGetMarkets,
   apiGetInsuranceFund,
   apiGetLiquidations,
   apiGetAccount,
@@ -56,12 +56,16 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [depositOpen, setDepositOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
 
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('perps_token'));
+  const [token, setToken] = useState<string | null>(() =>
+    isAuthenticated() ? localStorage.getItem('perps_token') : null
+  );
   const [username, setUsername] = useState<string | null>(() =>
-    localStorage.getItem('perps_username')
+    isAuthenticated() ? localStorage.getItem('perps_username') : null
   );
   const [balance, setBalance] = useState<number>(0);
   const [availableMargin, setAvailableMargin] = useState<number>(0);
@@ -121,41 +125,91 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     );
   }, []);
 
-  const fetchDashboardData = useCallback(async () => {
-    const savedToken = localStorage.getItem('perps_token');
+  const openAuth = useCallback(
+    (mode: 'signin' | 'signup' = 'signin', notice: string | null = null) => {
+      setAuthMode(mode);
+      setAuthNotice(notice);
+      setAuthOpen(true);
+    },
+    []
+  );
 
-    const [, ifErr] = await safeApiCall(
-      apiGetInsuranceFund().then((res) => setInsuranceFund(res.insuranceFund))
-    );
-    if (ifErr) {
-      // keep existing snapshot
+  const clearAuthState = useCallback(() => {
+    accountRevision.current += 1;
+    setToken(null);
+    setUsername(null);
+    setBalance(0);
+    setAvailableMargin(0);
+    setLockedMargin(0);
+    setPositions([]);
+    setLiquidations([]);
+    setDepositOpen(false);
+    setAdminOpen(false);
+    clientRef.current?.setAuthToken(null);
+  }, []);
+
+  const fetchDashboardData = useCallback(async () => {
+    const savedToken = isAuthenticated() ? localStorage.getItem('perps_token') : null;
+
+    const [marketsRes, ifRes] = await Promise.all([
+      safeApiCall(apiGetMarkets()),
+      safeApiCall(apiGetInsuranceFund()),
+    ]);
+
+    const [mktData] = marketsRes;
+    if (mktData && Array.isArray(mktData.markets)) {
+      setMarkets((prev) => mergeMarketCatalog(prev, mktData.markets!));
+    }
+
+    const [ifData] = ifRes;
+    if (ifData) {
+      setInsuranceFund(ifData.insuranceFund);
     }
 
     if (!savedToken) return;
 
-    const [dashRes] = await safeApiCall(apiGetDashboard(savedToken));
-    if (dashRes && Array.isArray(dashRes.markets)) {
-      setMarkets((prev) => mergeMarketCatalog(prev, dashRes.markets!));
-    }
-
     const revision = ++accountRevision.current;
     const [accountRes] = await safeApiCall(apiGetAccount(savedToken));
-    if (accountRes && accountRevision.current === revision && localStorage.getItem('perps_token') === savedToken) {
+    if (
+      accountRes &&
+      accountRevision.current === revision &&
+      localStorage.getItem('perps_token') === savedToken
+    ) {
       applyAccountSnapshot(accountRes.account);
     }
 
     const [liqRes] = await safeApiCall(apiGetLiquidations(savedToken, { limit: 50 }));
-    if (liqRes) {
+    if (liqRes && localStorage.getItem('perps_token') === savedToken) {
       setLiquidations(liqRes.liquidations);
     }
   }, [applyAccountSnapshot]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      if (onNavigate) onNavigate('/');
-      else navigate('/');
-    }
-  }, [token, onNavigate, navigate]);
+    const syncAuth = () => {
+      if (!isAuthenticated()) {
+        clearAuthState();
+        return;
+      }
+      const nextToken = localStorage.getItem('perps_token');
+      const nextUsername = localStorage.getItem('perps_username');
+      setToken(nextToken);
+      setUsername(nextUsername);
+      clientRef.current?.setAuthToken(nextToken);
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'perps_token' || e.key === 'perps_username' || e.key === null) {
+        syncAuth();
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('perps:auth-expired', clearAuthState);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('perps:auth-expired', clearAuthState);
+    };
+  }, [clearAuthState]);
 
   useEffect(() => {
     void fetchDashboardData();
@@ -234,7 +288,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 
     client.connect({
       watchSymbols: marketsRef.current.map((m) => m.symbol),
-      token: localStorage.getItem('perps_token'),
+      token: isAuthenticated() ? localStorage.getItem('perps_token') : null,
     });
 
     return () => {
@@ -268,9 +322,8 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     localStorage.removeItem('perps_token');
     localStorage.removeItem('perps_username');
     localStorage.removeItem('perps_userId');
-    clientRef.current?.setAuthToken(null);
-    setToken(null);
-    setUsername(null);
+    window.dispatchEvent(new Event('perps:auth-changed'));
+    clearAuthState();
     if (onNavigate) onNavigate('/');
     else navigate('/');
   };
@@ -279,6 +332,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
     setToken(newToken);
     setUsername(newUsername);
     setAuthOpen(false);
+    setAuthNotice(null);
     clientRef.current?.setAuthToken(newToken);
     void fetchDashboardData();
   };
@@ -286,6 +340,22 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   const handleDepositSuccess = () => {
     setDepositOpen(false);
     void fetchDashboardData();
+  };
+
+  const handleOpenDeposit = () => {
+    if (!token || !isAuthenticated()) {
+      openAuth('signin', 'Sign in to deposit collateral.');
+      return;
+    }
+    setDepositOpen(true);
+  };
+
+  const handleOpenProfile = () => {
+    if (!token || !isAuthenticated()) {
+      openAuth('signin', 'Sign in to view your portfolio.');
+      return;
+    }
+    go('/profile');
   };
 
   const handleSelectMarket = (market: MarketInfo | string) => {
@@ -296,7 +366,10 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
   };
 
   const handleClosePosition = async (pos: Position) => {
-    if (!token) return;
+    if (!token || !isAuthenticated()) {
+      openAuth('signin', 'Sign in to close positions.');
+      return;
+    }
     setRiskError(null);
     setClosingPosId(pos.id);
     try {
@@ -340,7 +413,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
           const first = markets[0];
           go(first?.slug ? `/${encodeURIComponent(first.slug)}` : '/trade');
         }}
-        onNavigateToProfile={() => go('/profile')}
+        onNavigateToProfile={handleOpenProfile}
         onOpenAdmin={() => setAdminOpen(true)}
         isAdmin={isAdmin}
         isCollapsed={isSidebarCollapsed}
@@ -356,11 +429,11 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
           balance={balance}
           isWsConnected={isWsConnected}
           isAdmin={isAdmin}
-          onOpenSignIn={() => setAuthOpen(true)}
-          onOpenSignUp={() => setAuthOpen(true)}
-          onOpenDeposit={() => setDepositOpen(true)}
+          onOpenSignIn={() => openAuth('signin')}
+          onOpenSignUp={() => openAuth('signup')}
+          onOpenDeposit={handleOpenDeposit}
           onOpenAdmin={() => setAdminOpen(true)}
-          onOpenProfile={() => go('/profile')}
+          onOpenProfile={handleOpenProfile}
           onLogout={handleLogout}
           onNavigateToLanding={() => go('/')}
         />
@@ -383,9 +456,9 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                   unrealizedPnl={unrealizedPnl}
                   openPositionsCount={positions.length}
                   isAdmin={isAdmin}
-                  onOpenDeposit={() => setDepositOpen(true)}
+                  onOpenDeposit={handleOpenDeposit}
                   onOpenAdmin={() => setAdminOpen(true)}
-                  onOpenProfile={() => go('/profile')}
+                  onOpenProfile={handleOpenProfile}
                   onRefresh={() => void fetchDashboardData()}
                 />
               )}
@@ -404,7 +477,20 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 
                       </div>
 
-                      {positions.length === 0 ? (
+                      {!token ? (
+                        <div className="py-6 text-center space-y-2.5">
+                          <p className="text-xs text-[#8e8e8e]">
+                            Sign in to view your open positions and margin health.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => openAuth('signin', 'Sign in to view your open positions.')}
+                            className="px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold cursor-pointer"
+                          >
+                            Sign in
+                          </button>
+                        </div>
+                      ) : positions.length === 0 ? (
                         <div className="py-6 text-center text-xs text-[#8e8e8e]">
                           No open positions. Pick a market below to open a position.
                         </div>
@@ -684,7 +770,20 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                     <h2 className="text-sm font-bold text-white mb-3">
                       Open Positions ({positions.length})
                     </h2>
-                    {positions.length === 0 ? (
+                    {!token ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-[#8e8e8e]">
+                          Sign in to view and manage your open positions.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openAuth('signin', 'Sign in to view and manage your open positions.')}
+                          className="px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Sign in
+                        </button>
+                      </div>
+                    ) : positions.length === 0 ? (
                       <p className="text-xs text-[#8e8e8e]">No open positions.</p>
                     ) : (
                       <div className="overflow-x-auto">
@@ -755,7 +854,20 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
                       <AlertTriangle className="w-4 h-4 text-amber-400" />
                       Your Liquidation &amp; ADL History ({liquidations.length})
                     </h2>
-                    {liquidations.length === 0 ? (
+                    {!token ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-[#8e8e8e]">
+                          Sign in to view your liquidation and ADL history.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openAuth('signin', 'Sign in to view your liquidation history.')}
+                          className="px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Sign in
+                        </button>
+                      </div>
+                    ) : liquidations.length === 0 ? (
                       <p className="text-xs text-[#8e8e8e]">
                         No liquidation or ADL events recorded for your account.
                       </p>
@@ -816,8 +928,13 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
 
       <AuthModal
         isOpen={authOpen}
-        onClose={() => setAuthOpen(false)}
+        onClose={() => {
+          setAuthOpen(false);
+          setAuthNotice(null);
+        }}
         onAuthSuccess={handleAuthSuccess}
+        notice={authNotice}
+        initialMode={authMode}
       />
 
       <OnrampModal
@@ -827,7 +944,7 @@ export const BackpackDashboard: React.FC<BackpackDashboardProps> = ({
         onDepositSuccess={handleDepositSuccess}
         onOpenAuth={() => {
           setDepositOpen(false);
-          setAuthOpen(true);
+          openAuth('signin', 'Sign in to deposit collateral.');
         }}
       />
 
