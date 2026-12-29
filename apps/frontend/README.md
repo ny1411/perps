@@ -4,7 +4,7 @@ React 19 + Vite 6 + Tailwind CSS trading terminal, dashboard, collateral deposit
 
 ## Stack
 
-- React 19, TypeScript, Vite 6 (`vite.config.ts`), Tailwind CSS v3, `react-router-dom` v7, `framer-motion`, `lucide-react`.
+- React 19, TypeScript, Vite 6 (`vite.config.ts`), Tailwind CSS v3, `react-router-dom` v7, `framer-motion`, `lucide-react`, `lightweight-charts` v5, `@tanstack/react-query`, `zustand`.
 
 ## Run
 
@@ -13,6 +13,7 @@ bun install
 bun run dev          # vite on port 5173
 bun run build        # tsc -b && vite build
 bun run check-types  # tsc --noEmit
+bun run test         # bun test
 ```
 
 Frontend API requests use `/api` (for example, `/api/markets`, `/api/account`). Vite strips that prefix when forwarding requests to `http://localhost:3000`. Page routes such as `/dashboard`, `/markets`, and `/admin` remain with React, including direct navigation and reload. Production hosting must provide the same `/api` forwarding rule.

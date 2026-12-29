@@ -15,7 +15,7 @@ import {
   type Position,
   type UserSession,
 } from "../types/exchange";
-import { apiCreateOrder } from "../services/api";
+import { useCreateOrderMutation } from "../hooks/useExchangeQueries";
 import { Sliders } from "lucide-react";
 
 export interface SubmittedOrderOutcome {
@@ -68,7 +68,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
   const [price, setPrice] = useState<string>("");
   const [qty, setQty] = useState<string>("1");
   const [showRisk, setShowRisk] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const createOrderMutation = useCreateOrderMutation(userSession.token);
+  const loading = createOrderMutation.isPending;
   const priceDirtyRef = useRef(false);
   const maxLeverage = market?.maxLeverage || 50;
   const markPrice = market?.markPrice ?? 0;
@@ -238,12 +239,9 @@ export const OrderForm: React.FC<OrderFormProps> = ({
       return false;
     }
 
-    setLoading(true);
-
     try {
-      const res = await apiCreateOrder(
-        userSession.token,
-        {
+      const res = await createOrderMutation.mutateAsync({
+        params: {
           marketId: market.id,
           orderType,
           side,
@@ -252,8 +250,8 @@ export const OrderForm: React.FC<OrderFormProps> = ({
           time_in_force: timeInForce,
           price: orderType === "limit" ? price.trim() : undefined,
         },
-        () => notify("Operation is pending", "pending"),
-      );
+        onPending: () => notify("Operation is pending", "pending"),
+      });
 
       const remainingQty =
         res.remainingQty !== undefined
@@ -300,8 +298,6 @@ export const OrderForm: React.FC<OrderFormProps> = ({
     } catch (err: any) {
       notify(err?.message || "Order rejected by exchange", "error");
       return false;
-    } finally {
-      setLoading(false);
     }
   };
 

@@ -326,6 +326,7 @@ export interface Trade {
   size: number;
   side: 'buy' | 'sell';
   time: string;
+  timestampMs?: number;
 }
 
 export interface Position {

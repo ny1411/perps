@@ -1,22 +1,16 @@
 import { notify } from "./ui/interactions";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import {
   computeHyperliquidRisk,
-  formatFundingCountdown,
   mapEnginePositionToPosition,
-  mergeMarketCatalog,
-  type InsuranceFundSnapshot,
-  type LiquidationRecord,
   type MarketInfo,
-  type OpenOrder,
-  type OrderbookSnapshot,
   type Position,
   type Trade,
   type UserBalance,
   type UserSession,
-  type UserSnapshotEvent,
 } from '../types/exchange';
-import { MarketDataClient } from '../services/websocket';
 import { Header } from './Header';
 import { Chart } from './Chart';
 import { OrderBook } from './OrderBook';
@@ -27,14 +21,17 @@ import { OnrampModal } from './OnrampModal';
 import { AdminModal } from './AdminModal';
 import { useAdminAccess } from '../hooks/useAdminAccess';
 import {
-  apiCreateOrder,
-  apiGetMarkets,
-  apiGetInsuranceFund,
-  apiGetLiquidations,
-  apiGetAccount,
-  decodeJwt,
-  isAuthenticated,
-} from '../services/api';
+  clearPrivateExchangeState,
+  logoutAndClearExchangeState,
+  mergeLiveMarkets,
+  useAccountQuery,
+  useCreateOrderMutation,
+  useInsuranceFundQuery,
+  useLiquidationsQuery,
+  useMarketsQuery,
+} from '../hooks/useExchangeQueries';
+import { decodeJwt, isAuthenticated } from '../services/api';
+import { updateMarketSocketAuth, useMarketStore } from '../stores/marketStore';
 import { ShieldAlert } from 'lucide-react';
 
 interface TradingTerminalProps {
@@ -43,49 +40,69 @@ interface TradingTerminalProps {
   onNavigate?: (path: string) => void;
 }
 
+const EMPTY_TRADES: Trade[] = [];
+
+function resolveInitialAuth(): {
+  token: string | null;
+  userId: string | null;
+  username: string | null;
+} {
+  const authed = isAuthenticated();
+  const token = authed ? localStorage.getItem('perps_token') : null;
+  const username = authed ? localStorage.getItem('perps_username') : null;
+  const decoded = token ? decodeJwt(token) : null;
+  const userId = authed
+    ? localStorage.getItem('perps_userId') || decoded?.userId || null
+    : null;
+  return { token, userId, username };
+}
+
 export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   onBackToLanding,
   marketSlug,
   onNavigate,
 }) => {
-  const [markets, setMarkets] = useState<MarketInfo[]>([]);
-  const [marketsLoaded, setMarketsLoaded] = useState(false);
-  const [currentMarket, setCurrentMarket] = useState<MarketInfo | null>(null);
-  const [orderbook, setOrderbook] = useState<OrderbookSnapshot | null>(null);
-  const [trades, setTrades] = useState<Trade[]>([]);
-  const [selectedPrice, setSelectedPrice] = useState<number | null>(null);
-
-  const [session, setSession] = useState<UserSession>(() => {
-    const authed = isAuthenticated();
-    const token = authed ? localStorage.getItem('perps_token') : null;
-    const username = authed ? localStorage.getItem('perps_username') : null;
-    const decoded = token ? decodeJwt(token) : null;
-    const userId = authed ? (localStorage.getItem('perps_userId') || decoded?.userId || null) : null;
-    return {
-      token,
-      userId,
-      username,
-      balance: 0,
-      availableMargin: 0,
-      lockedMargin: 0,
-    };
-  });
-
-  const [positions, setPositions] = useState<Position[]>([]);
-  const [openOrders, setOpenOrders] = useState<OpenOrder[]>([]);
-  const [liquidations, setLiquidations] = useState<LiquidationRecord[]>([]);
-  const [insuranceFund, setInsuranceFund] = useState<InsuranceFundSnapshot | null>(null);
-  const [balances, setBalances] = useState<UserBalance[]>([
-    { currency: 'USDC', total: 0, available: 0, locked: 0 },
-  ]);
+  const qc = useQueryClient();
+  const [authInfo, setAuthInfo] = useState(resolveInitialAuth);
+  const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [depositModalOpen, setDepositModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [isWsConnected, setIsWsConnected] = useState(false);
-  const { isAdmin } = useAdminAccess(session.token);
+
+  const { isAdmin } = useAdminAccess(authInfo.token);
+  const marketsQuery = useMarketsQuery();
+  const insuranceFundQuery = useInsuranceFundQuery();
+  const accountQuery = useAccountQuery(authInfo.token);
+  const liquidationsQuery = useLiquidationsQuery(authInfo.token, 50);
+  const createOrderMutation = useCreateOrderMutation(authInfo.token);
+
+  const {
+    isWsConnected,
+    marketStatsBySymbol,
+    selectedPrice,
+    openOrders,
+    setActiveSymbol,
+    setWatchedSymbols,
+    setSelectedPrice,
+    addOpenOrder,
+    removeOpenOrder,
+  } = useMarketStore(
+    useShallow((state) => ({
+      isWsConnected: state.isWsConnected,
+      marketStatsBySymbol: state.marketStatsBySymbol,
+      selectedPrice: state.selectedPrice,
+      openOrders: state.openOrders,
+      setActiveSymbol: state.setActiveSymbol,
+      setWatchedSymbols: state.setWatchedSymbols,
+      setSelectedPrice: state.setSelectedPrice,
+      addOpenOrder: state.addOpenOrder,
+      removeOpenOrder: state.removeOpenOrder,
+    }))
+  );
 
   useEffect(() => {
     if (!isAdmin && adminModalOpen) {
@@ -93,18 +110,13 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     }
   }, [isAdmin, adminModalOpen]);
 
-  const clientRef = useRef<MarketDataClient | null>(null);
-  const accountRevision = useRef(0);
-  const currentMarketRef = useRef<MarketInfo | null>(null);
-  const marketsRef = useRef<MarketInfo[]>([]);
+  const catalogMarkets = marketsQuery.data ?? [];
+  const marketsLoaded = !marketsQuery.isPending;
 
-  useEffect(() => {
-    currentMarketRef.current = currentMarket;
-  }, [currentMarket]);
-
-  useEffect(() => {
-    marketsRef.current = markets;
-  }, [markets]);
+  const markets = useMemo(
+    () => mergeLiveMarkets(catalogMarkets, marketStatsBySymbol, nowMs),
+    [catalogMarkets, marketStatsBySymbol, nowMs]
+  );
 
   const marketsById = useMemo(() => {
     const map: Record<string, MarketInfo> = {};
@@ -114,36 +126,101 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     return map;
   }, [markets]);
 
-  const applyAccountSnapshot = useCallback((snapshot: UserSnapshotEvent) => {
-    accountRevision.current += 1;
-    const available = parseFloat(snapshot.availableBalance) || 0;
-    const locked = parseFloat(snapshot.lockedBalance) || 0;
-    const total = available + locked;
+  const currentMarket = useMemo(() => {
+    if (markets.length === 0) return null;
+    if (marketSlug) {
+      const needle = marketSlug.toLowerCase();
+      const matched = markets.find(
+        (m) =>
+          m.slug?.toLowerCase() === needle ||
+          m.id.toLowerCase() === needle ||
+          m.symbol.toLowerCase() === needle ||
+          m.baseAsset.toLowerCase() === needle
+      );
+      if (matched) return matched;
+    }
+    if (selectedMarketId) {
+      const selected = markets.find((m) => m.id === selectedMarketId);
+      if (selected) return selected;
+    }
+    return markets[0] ?? null;
+  }, [markets, marketSlug, selectedMarketId]);
 
-    setSession((prev) => ({
-      ...prev,
-      userId: snapshot.userId,
-      balance: total,
-      availableMargin: available,
-      lockedMargin: locked,
-    }));
-    setBalances([
+  const activeSymbol = currentMarket?.symbol ?? null;
+  const orderbook = useMarketStore((state) =>
+    activeSymbol ? state.orderbookBySymbol[activeSymbol] ?? null : null
+  );
+  const trades = useMarketStore((state) =>
+    activeSymbol ? state.tradesBySymbol[activeSymbol] ?? EMPTY_TRADES : EMPTY_TRADES
+  );
+
+  const availableMargin =
+    parseFloat(accountQuery.data?.account.availableBalance ?? '0') || 0;
+  const lockedMargin =
+    parseFloat(accountQuery.data?.account.lockedBalance ?? '0') || 0;
+  const totalBalance = availableMargin + lockedMargin;
+
+  const session: UserSession = useMemo(
+    () => ({
+      token: authInfo.token,
+      userId: accountQuery.data?.account.userId ?? authInfo.userId,
+      username: authInfo.username,
+      balance: totalBalance,
+      availableMargin,
+      lockedMargin,
+    }),
+    [authInfo, accountQuery.data?.account.userId, totalBalance, availableMargin, lockedMargin]
+  );
+
+  const balances: UserBalance[] = useMemo(
+    () => [
       {
         currency: 'USDC',
-        total,
-        available,
-        locked,
+        total: totalBalance,
+        available: availableMargin,
+        locked: lockedMargin,
       },
-    ]);
-    setPositions(
-      snapshot.positions.map((pos) =>
-        mapEnginePositionToPosition(
-          pos,
-          marketsRef.current.find((m) => m.id === pos.marketId)?.maxLeverage || 50
-        )
-      )
-    );
-  }, []);
+    ],
+    [totalBalance, availableMargin, lockedMargin]
+  );
+
+  const positions: Position[] = useMemo(() => {
+    const raw = accountQuery.data?.account.positions ?? [];
+    return raw.map((pos) => {
+      const stats = marketStatsBySymbol[pos.symbol] ?? marketStatsBySymbol[pos.marketId];
+      const maxLev =
+        marketsById[pos.marketId]?.maxLeverage || stats?.maxLeverage || 50;
+      const mapped = mapEnginePositionToPosition(pos, maxLev);
+      const liveMark = stats?.markPrice;
+      if (liveMark !== null && liveMark !== undefined && liveMark > 0) {
+        const pnl =
+          mapped.side === 'long'
+            ? (liveMark - mapped.entryPrice) * mapped.size
+            : (mapped.entryPrice - liveMark) * mapped.size;
+        const pnlPercent = mapped.margin > 0 ? (pnl / mapped.margin) * 100 : 0;
+        const risk = computeHyperliquidRisk({
+          side: mapped.side,
+          qty: mapped.size,
+          entryPrice: mapped.entryPrice,
+          isolatedMargin: mapped.margin,
+          markPrice: liveMark,
+          maxLeverage: maxLev,
+        });
+        return {
+          ...mapped,
+          markPrice: liveMark,
+          pnl,
+          pnlPercent,
+          liquidationPrice: risk.liquidationPrice,
+          bankruptcyPrice: risk.bankruptcyPrice,
+        };
+      }
+      return mapped;
+    });
+  }, [accountQuery.data, marketStatsBySymbol, marketsById]);
+
+  const insuranceFund = insuranceFundQuery.data ?? null;
+  const liquidations = liquidationsQuery.data ?? [];
 
   const openAuthModal = useCallback(
     (mode: 'signin' | 'signup' = 'signin', notice: string | null = null) => {
@@ -155,227 +232,33 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   );
 
   const clearAuthState = useCallback(() => {
-    accountRevision.current += 1;
-    setSession({
-      token: null,
-      userId: null,
-      username: null,
-      balance: 0,
-      availableMargin: 0,
-      lockedMargin: 0,
-    });
-    setPositions([]);
-    setOpenOrders([]);
-    setLiquidations([]);
-    setBalances([{ currency: 'USDC', total: 0, available: 0, locked: 0 }]);
+    setAuthInfo({ token: null, userId: null, username: null });
     setDepositModalOpen(false);
     setAdminModalOpen(false);
-    clientRef.current?.setAuthToken(null);
-  }, []);
-
-  const loadRiskAndPositions = useCallback(async () => {
-    const token = isAuthenticated() ? localStorage.getItem('perps_token') : null;
-    const tasks: Promise<unknown>[] = [
-      apiGetInsuranceFund()
-        .then((res) => setInsuranceFund(res.insuranceFund))
-        .catch(() => {}),
-    ];
-
-    if (token) {
-      const revision = ++accountRevision.current;
-      tasks.push(
-        apiGetAccount(token)
-          .then((res) => {
-            if (accountRevision.current === revision && localStorage.getItem('perps_token') === token) {
-              applyAccountSnapshot(res.account);
-            }
-          })
-          .catch(() => {})
-      );
-      tasks.push(
-        apiGetLiquidations(token, { limit: 50 })
-          .then((res) => {
-            if (localStorage.getItem('perps_token') === token) {
-              setLiquidations(res.liquidations);
-            }
-          })
-          .catch(() => {})
-      );
-    }
-
-    await Promise.all(tasks);
-  }, [applyAccountSnapshot]);
-
-  const loadMarkets = useCallback(async () => {
-    try {
-      const data = await apiGetMarkets();
-      if (Array.isArray(data.markets)) {
-        setMarkets((prev) => mergeMarketCatalog(prev, data.markets!));
-      }
-    } catch (error) {
-      console.error('Unable to load market catalogue:', error);
-    } finally {
-      setMarketsLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadMarkets();
-    void loadRiskAndPositions();
-  }, [loadMarkets, loadRiskAndPositions]);
-
-  // Select matching market from URL or default to first catalog market
-  useEffect(() => {
-    if (markets.length === 0) {
-      setCurrentMarket(null);
-      return;
-    }
-
-    if (marketSlug) {
-      const needle = marketSlug.toLowerCase();
-      const found = markets.find(
-        (m) =>
-          m.slug?.toLowerCase() === needle ||
-          m.id.toLowerCase() === needle ||
-          m.symbol.toLowerCase() === needle ||
-          m.baseAsset.toLowerCase() === needle
-      );
-      if (found) {
-        setCurrentMarket((prev) => (prev?.id === found.id ? prev : found));
-        return;
-      }
-    }
-
-    setCurrentMarket((prev) => {
-      if (prev && markets.some((m) => m.id === prev.id)) return prev;
-      return markets[0] ?? null;
-    });
-  }, [marketSlug, markets]);
+    clearPrivateExchangeState(qc);
+  }, [qc]);
 
   // Keep funding countdown ticking smoothly
   useEffect(() => {
     const timer = setInterval(() => {
-      const now = Date.now();
-      setMarkets((prev) =>
-        prev.map((m) =>
-          m.nextFundingTime != null
-            ? { ...m, fundingCountdown: formatFundingCountdown(m.nextFundingTime, now) }
-            : m
-        )
-      );
-      setCurrentMarket((prev) =>
-        prev && prev.nextFundingTime != null
-          ? { ...prev, fundingCountdown: formatFundingCountdown(prev.nextFundingTime, now) }
-          : prev
-      );
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Initialize authenticated WebSocket connection
+  // Update active market & watched depth subscriptions on the persistent store socket
+  const watchedSymbolsKey = catalogMarkets.map((m) => m.symbol).join('|');
   useEffect(() => {
-    const client = new MarketDataClient();
-    clientRef.current = client;
+    setWatchedSymbols(watchedSymbolsKey ? watchedSymbolsKey.split('|') : []);
+    setActiveSymbol(activeSymbol);
+  }, [activeSymbol, watchedSymbolsKey, setWatchedSymbols, setActiveSymbol]);
 
-    client.onConnectionChange((connected) => {
-      setIsWsConnected(connected);
-      if (connected) void loadRiskAndPositions();
-    });
-
-    client.onOrderbook((data) => {
-      const applySnapshotToMarket = (market: MarketInfo): MarketInfo => {
-        if (market.id !== data.marketId && market.symbol !== data.symbol) return market;
-        return {
-          ...market,
-          markPrice: data.markPrice ?? market.markPrice,
-          indexPrice: data.indexPrice ?? market.indexPrice,
-          lastTradedPrice: data.lastTradedPrice ?? market.lastTradedPrice,
-          isOracleHealthy: data.isOracleHealthy ?? market.isOracleHealthy,
-          fundingRate: data.fundingRate ?? market.fundingRate,
-          fundingPeriodHours: data.fundingPeriodHours ?? market.fundingPeriodHours,
-          nextFundingTime: data.nextFundingTime ?? market.nextFundingTime,
-          fundingCountdown:
-            data.nextFundingTime != null
-              ? formatFundingCountdown(data.nextFundingTime)
-              : market.fundingCountdown,
-          maxLeverage: data.maxLeverage ?? market.maxLeverage,
-        };
-      };
-
-      setMarkets((prev) => prev.map(applySnapshotToMarket));
-      setCurrentMarket((prev) => (prev ? applySnapshotToMarket(prev) : prev));
-
-      const active = currentMarketRef.current;
-      if (
-        active &&
-        (data.marketId === active.id || (data.symbol && data.symbol === active.symbol))
-      ) {
-        setOrderbook(data);
-      }
-
-      if (data.markPrice !== null && data.markPrice > 0) {
-        const liveMark = data.markPrice;
-        setPositions((prev) =>
-          prev.map((pos) => {
-            if (pos.marketId !== data.marketId && pos.symbol !== data.symbol) return pos;
-            const pnl =
-              pos.side === 'long'
-                ? (liveMark - pos.entryPrice) * pos.size
-                : (pos.entryPrice - liveMark) * pos.size;
-            const pnlPercent = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
-            const risk = computeHyperliquidRisk({
-              side: pos.side,
-              qty: pos.size,
-              entryPrice: pos.entryPrice,
-              isolatedMargin: pos.margin,
-              markPrice: liveMark,
-              maxLeverage: data.maxLeverage ?? 50,
-            });
-            return {
-              ...pos,
-              markPrice: liveMark,
-              pnl,
-              pnlPercent,
-              liquidationPrice: risk.liquidationPrice,
-              bankruptcyPrice: risk.bankruptcyPrice,
-            };
-          })
-        );
-      }
-    });
-
-    client.onTrade((trade) => {
-      setTrades((prev) => [trade, ...prev.slice(0, 49)]);
-    });
-
-    client.onUserSnapshot(applyAccountSnapshot);
-
-    client.connect({
-      marketSymbol: currentMarketRef.current?.symbol,
-      watchSymbols: marketsRef.current.map((m) => m.symbol),
-      token: isAuthenticated() ? localStorage.getItem('perps_token') : null,
-    });
-
+  // Clear active symbol when unmounting terminal so dashboard stops streaming trades
+  useEffect(() => {
     return () => {
-      client.disconnect();
+      useMarketStore.getState().setActiveSymbol(null);
     };
   }, []);
-
-  // Update active market & watched depth subscriptions only when market catalog symbols or active selection change
-  const watchedSymbolsKey = markets.map((m) => m.symbol).join('|');
-  useEffect(() => {
-    const client = clientRef.current;
-    if (!client) return;
-    client.setWatchedMarkets(watchedSymbolsKey ? watchedSymbolsKey.split('|') : []);
-    client.setMarket(currentMarket?.symbol ?? null);
-  }, [currentMarket?.id, currentMarket?.symbol, watchedSymbolsKey]);
-
-  // Clear cross-market book/trades when switching active market
-  useEffect(() => {
-    setOrderbook(null);
-    setTrades([]);
-    setSelectedPrice(null);
-  }, [currentMarket?.id]);
 
   // Sync session in place when storage changes or JWT expires
   useEffect(() => {
@@ -384,17 +267,9 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
         clearAuthState();
         return;
       }
-      const nextToken = localStorage.getItem('perps_token');
-      const nextUsername = localStorage.getItem('perps_username');
-      const decoded = nextToken ? decodeJwt(nextToken) : null;
-      const nextUserId = localStorage.getItem('perps_userId') || decoded?.userId || null;
-      setSession((prev) => ({
-        ...prev,
-        token: nextToken,
-        userId: nextUserId,
-        username: nextUsername,
-      }));
-      clientRef.current?.setAuthToken(nextToken);
+      const next = resolveInitialAuth();
+      setAuthInfo(next);
+      updateMarketSocketAuth(next.token);
     };
 
     const handleStorage = (e: StorageEvent) => {
@@ -411,8 +286,16 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     };
   }, [clearAuthState]);
 
+  const loadRiskAndPositions = useCallback(async () => {
+    const token = isAuthenticated() ? localStorage.getItem('perps_token') : null;
+    await Promise.all([
+      insuranceFundQuery.refetch(),
+      ...(token ? [accountQuery.refetch(), liquidationsQuery.refetch()] : []),
+    ]);
+  }, [insuranceFundQuery, accountQuery, liquidationsQuery]);
+
   const handleSelectMarket = (m: MarketInfo) => {
-    setCurrentMarket(m);
+    setSelectedMarketId(m.id);
     if (onNavigate && m.slug) {
       onNavigate(`/${encodeURIComponent(m.slug)}`);
     }
@@ -422,25 +305,22 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     localStorage.setItem('perps_token', token);
     localStorage.setItem('perps_username', username);
     if (userId) localStorage.setItem('perps_userId', userId);
-    setSession((prev) => ({
-      ...prev,
+    const decoded = decodeJwt(token);
+    setAuthInfo({
       token,
-      userId: userId ?? prev.userId,
+      userId: userId ?? decoded?.userId ?? null,
       username,
-    }));
+    });
     setAuthModalOpen(false);
     setAuthNotice(null);
-    clientRef.current?.setAuthToken(token);
-    void loadMarkets();
-    void loadRiskAndPositions();
+    updateMarketSocketAuth(token);
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('perps_token');
-    localStorage.removeItem('perps_username');
-    localStorage.removeItem('perps_userId');
-    window.dispatchEvent(new Event('perps:auth-changed'));
-    clearAuthState();
+    logoutAndClearExchangeState(qc);
+    setAuthInfo({ token: null, userId: null, username: null });
+    setDepositModalOpen(false);
+    setAdminModalOpen(false);
     if (onNavigate) {
       onNavigate('/');
     } else {
@@ -449,62 +329,57 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   };
 
   const handleOpenDeposit = useCallback(() => {
-    if (!session.token || !isAuthenticated()) {
+    if (!authInfo.token || !isAuthenticated()) {
       openAuthModal('signin', 'Sign in to deposit collateral.');
       return;
     }
     setDepositModalOpen(true);
-  }, [session.token, openAuthModal]);
+  }, [authInfo.token, openAuthModal]);
 
   const handleDepositSuccess = () => {
-    void loadRiskAndPositions();
+    // Cache invalidation in useOnrampMutation updates balances automatically.
   };
 
   const handleOrderSuccess = (outcome: SubmittedOrderOutcome) => {
     if (outcome.status === 'Open' || outcome.status === 'PartiallyFilled') {
-      setOpenOrders((prev) => [
-        {
-          id: outcome.id,
-          marketId: outcome.marketId,
-          symbol: outcome.symbol,
-          type: outcome.type,
-          timeInForce: outcome.timeInForce,
-          side: outcome.side,
-          price: outcome.price,
-          qty: outcome.qty,
-          filledQty: outcome.filledQty,
-          status: outcome.status === 'PartiallyFilled' ? 'PartiallyFilled' : 'Open',
-          timestamp: outcome.timestamp,
-        },
-        ...prev,
-      ]);
-    }
-
-    if (outcome.filledQty > 0 || outcome.status !== 'Open') {
-      void loadRiskAndPositions();
+      addOpenOrder({
+        id: outcome.id,
+        marketId: outcome.marketId,
+        symbol: outcome.symbol,
+        type: outcome.type,
+        timeInForce: outcome.timeInForce,
+        side: outcome.side,
+        price: outcome.price,
+        qty: outcome.qty,
+        filledQty: outcome.filledQty,
+        status: outcome.status === 'PartiallyFilled' ? 'PartiallyFilled' : 'Open',
+        timestamp: outcome.timestamp,
+      });
     }
   };
 
   const handleCancelOrder = (orderId: string) => {
-    setOpenOrders((prev) => prev.filter((o) => o.id !== orderId));
-    void loadRiskAndPositions();
+    removeOpenOrder(orderId);
   };
 
   const handleClosePosition = async (pos: Position) => {
-    const token = session.token || (isAuthenticated() ? localStorage.getItem('perps_token') : null);
+    const token =
+      authInfo.token || (isAuthenticated() ? localStorage.getItem('perps_token') : null);
     if (!token) {
       openAuthModal('signin', 'Sign in to close positions.');
       return;
     }
     const maxLev = marketsById[pos.marketId]?.maxLeverage || 50;
     const clampedLev = Math.min(Math.max(1, Math.round(pos.leverage)), maxLev);
-    const res = await apiCreateOrder(token, {
-      marketId: pos.marketId,
-      orderType: 'market',
-      time_in_force: 'ioc',
-      side: pos.side === 'long' ? 'sell' : 'buy',
-      qty: String(pos.size),
-      leverage: String(clampedLev),
+    const res = await createOrderMutation.mutateAsync({
+      params: {
+        marketId: pos.marketId,
+        orderType: 'market',
+        time_in_force: 'ioc',
+        side: pos.side === 'long' ? 'sell' : 'buy',
+        qty: String(pos.size),
+        leverage: String(clampedLev),
+      },
     });
 
     if (res.message === 'Order did not complete') {
@@ -512,7 +387,6 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
     }
 
     notify(res.message || 'Close order submitted', 'success');
-    await loadRiskAndPositions();
   };
 
   const activePosition = useMemo(
@@ -582,7 +456,11 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
           {/* Left: Chart & Positions/Risk */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
             <div className="flex-1 min-h-[280px]">
-              <Chart market={currentMarket} trades={trades} />
+              <Chart
+                market={currentMarket}
+                trades={trades}
+                activePosition={activePosition}
+              />
             </div>
             <div className="h-72 md:h-64 min-h-[210px]">
               <PositionsTable
@@ -658,7 +536,7 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
           isOpen={adminModalOpen}
           onClose={() => setAdminModalOpen(false)}
           onMarketMutated={() => {
-            void loadMarkets();
+            void marketsQuery.refetch();
             void loadRiskAndPositions();
           }}
         />
