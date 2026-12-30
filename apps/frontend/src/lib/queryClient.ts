@@ -19,6 +19,10 @@ export const queryClient = createAppQueryClient();
 export const exchangeKeys = {
   authMe: (token: string | null) => ['auth', 'me', token] as const,
   markets: () => ['markets'] as const,
+  marketTrades: (marketId: string | null, limit = 50) =>
+    ['markets', 'trades', marketId, limit] as const,
+  marketCandles: (marketId: string | null, timeframe: string) =>
+    ['markets', 'candles', marketId, timeframe] as const,
   account: (userId: string | null) => ['account', userId] as const,
   insuranceFund: () => ['risk', 'insurance-fund'] as const,
   liquidations: (limit = 50) => ['risk', 'liquidations', limit] as const,

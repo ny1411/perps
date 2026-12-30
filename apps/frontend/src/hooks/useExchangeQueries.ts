@@ -18,10 +18,13 @@ import {
   apiGetCurrentUser,
   apiGetInsuranceFund,
   apiGetLiquidations,
+  apiGetMarketCandles,
   apiGetMarkets,
+  apiGetMarketTrades,
   apiOnramp,
   isTokenValid,
 } from '../services/api';
+import type { ChartTimeframe } from '../lib/chartUtils';
 import {
   updateMarketSocketAuth,
   useMarketStore,
@@ -72,6 +75,28 @@ export function useMarketsQuery() {
       return data.markets ?? [];
     },
     staleTime: 30_000,
+  });
+}
+
+export function useMarketTradesQuery(marketId: string | null, limit = 50) {
+  return useQuery({
+    queryKey: exchangeKeys.marketTrades(marketId, limit),
+    queryFn: () => apiGetMarketTrades(marketId!, limit),
+    enabled: Boolean(marketId),
+    staleTime: 5_000,
+  });
+}
+
+export function useMarketCandlesQuery(
+  marketId: string | null,
+  timeframe: ChartTimeframe,
+  limit = 300
+) {
+  return useQuery({
+    queryKey: exchangeKeys.marketCandles(marketId, timeframe),
+    queryFn: () => apiGetMarketCandles(marketId!, timeframe, { limit }),
+    enabled: Boolean(marketId),
+    staleTime: timeframe === '1s' ? 2_000 : 15_000,
   });
 }
 
@@ -181,6 +206,14 @@ export function mergeLiveMarkets(
     const stats = statsBySymbol[item.symbol] ?? statsBySymbol[item.id];
     if (!stats) return base;
 
+    const basePriceHistory = base.priceHistory ?? [];
+    const nextPriceHistory =
+      basePriceHistory.length > 0
+        ? stats.markPrice !== null && stats.markPrice > 0
+          ? [...basePriceHistory.slice(0, Math.max(0, basePriceHistory.length - 1)), stats.markPrice]
+          : basePriceHistory
+        : stats.priceHistory;
+
     return {
       ...base,
       markPrice: stats.markPrice ?? base.markPrice,
@@ -195,7 +228,7 @@ export function mergeLiveMarkets(
           ? formatFundingCountdown(stats.nextFundingTime, nowMs)
           : base.fundingCountdown,
       maxLeverage: stats.maxLeverage ?? base.maxLeverage,
-      priceHistory: stats.priceHistory,
+      priceHistory: nextPriceHistory,
     };
   });
 }

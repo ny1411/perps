@@ -3,7 +3,8 @@
   "private": true,
   "exports":{
     ".":"./index.ts",
-    "./handleErrors": "./handleErrors.ts"
+    "./handleErrors": "./handleErrors.ts",
+    "./marketHistory": "./marketHistory.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",

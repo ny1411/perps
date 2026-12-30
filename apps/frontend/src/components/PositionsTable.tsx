@@ -611,7 +611,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
               <div className="text-zinc-400 text-center py-6 space-y-1">
                 <p>No live market trades observed in this session yet.</p>
                 <p className="text-[11px] text-zinc-500">
-                  Live fills stream via WebSocket; historical fill queries are not exposed on the backend yet.
+                  Recent matched trades load from history and stream live via WebSocket.
                 </p>
               </div>
             ) : (

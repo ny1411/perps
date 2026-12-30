@@ -18,6 +18,7 @@ import { corsMiddleware, securityHeaders } from './middleware/security';
 import { client as redisClient } from './infrastructure/redis/engineQueue/redisClient';
 import { sendToEngineQueue } from './infrastructure/redis/engineQueue/sendToEngineQueue';
 import './infrastructure/redis/engineQueue/readFromEngineQueue';
+import './infrastructure/redis/marketHistoryConsumer';
 import {
 	addDecimalStrings,
 	isGreaterThanZero,
@@ -28,6 +29,8 @@ import { ordersRoute } from './routes/order';
 import { adminRoute } from './routes/admin';
 import { positionsRouter } from './routes/positions';
 import { riskRouter } from './routes/risk';
+import { marketsHistoryRouter } from './routes/markets';
+import { fetchMarketSparklinesMap } from './services/marketData.service';
 import { requireJsonObjectBody } from './middleware/requireJsonObjectBody';
 import { runForUser } from './utils/userQueue';
 
@@ -105,12 +108,21 @@ export function createApp(options: CreateAppOptions = {}) {
 				},
 			});
 
-			const publicMarkets = markets.map((market) => ({
-				id: market.id,
-				slug: market.slug,
-				symbol: market.symbol,
-				imageUrl: market.imageUrl,
-			}));
+			const marketIds = markets.map((market) => market.id);
+			const sparklinesById = await fetchMarketSparklinesMap(prisma, marketIds);
+
+			const publicMarkets = markets.map((market) => {
+				const sparkline = sparklinesById[market.id];
+				return {
+					id: market.id,
+					slug: market.slug,
+					symbol: market.symbol,
+					imageUrl: market.imageUrl,
+					priceHistory: sparkline?.priceHistory ?? [],
+					change24h: sparkline?.change24h ?? null,
+					volume24h: sparkline?.volume24h ?? 0,
+				};
+			});
 
 			return res.status(200).json({
 				status: 'success',
@@ -142,6 +154,8 @@ export function createApp(options: CreateAppOptions = {}) {
 	app.get('/markets', async (_req, res) => {
 		return handleMarketCatalogRequest(res, { logLabel: 'Markets' });
 	});
+
+	app.use('/markets', marketsHistoryRouter);
 
 	app.get('/dashboard', authMiddleware, async (req, res) => {
 		try {
@@ -335,7 +349,6 @@ export function createApp(options: CreateAppOptions = {}) {
     later implementation
 	
     app.get('/equity/available', (req, res) => {});
-	app.get('/fills', (req, res) => {});
     */
 	app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
 		if (

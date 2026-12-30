@@ -294,4 +294,92 @@ describe('TanStack Query cache and Zustand marketStore integration', () => {
     expect(useMarketStore.getState().tradesBySymbol).toEqual({});
     expect(fake.authTokens[fake.authTokens.length - 1]).toBeNull();
   });
+
+  test('deduplicates REST and WebSocket trades by id and preserves 24h sparkline history', () => {
+    useMarketStore.getState().ingestTrade({
+      id: 't-live-2',
+      symbol: 'SOL_USDC',
+      price: 60.5,
+      size: 2,
+      side: 'buy',
+      time: '12:00:05',
+      timestampMs: 1_735_400_005_000,
+    });
+    // Duplicate WS delivery is ignored
+    useMarketStore.getState().ingestTrade({
+      id: 't-live-2',
+      symbol: 'SOL_USDC',
+      price: 60.5,
+      size: 2,
+      side: 'buy',
+      time: '12:00:05',
+      timestampMs: 1_735_400_005_000,
+    });
+
+    expect(useMarketStore.getState().tradesBySymbol['SOL_USDC']).toHaveLength(1);
+    expect(useMarketStore.getState().ticksBySymbol['SOL_USDC']).toHaveLength(1);
+
+    // REST hydration merges older trade and skips overlapping t-live-2
+    useMarketStore.getState().hydrateTrades('SOL_USDC', [
+      {
+        id: 't-live-2',
+        symbol: 'SOL_USDC',
+        price: 60.5,
+        size: 2,
+        side: 'buy',
+        time: '12:00:05',
+        timestampMs: 1_735_400_005_000,
+      },
+      {
+        id: 't-old-1',
+        symbol: 'SOL_USDC',
+        price: 59.8,
+        size: 5,
+        side: 'sell',
+        time: '11:59:50',
+        timestampMs: 1_735_399_990_000,
+      },
+    ]);
+
+    expect(useMarketStore.getState().tradesBySymbol['SOL_USDC']?.map((t) => t.id)).toEqual([
+      't-live-2',
+      't-old-1',
+    ]);
+
+    useMarketStore.getState().ingestOrderbook({
+      marketId: 'mkt-sol',
+      symbol: 'SOL_USDC',
+      bids: [],
+      asks: [],
+      spread: 0,
+      spreadPercent: 0,
+      markPrice: 61.2,
+      indexPrice: 61.1,
+      isOracleHealthy: true,
+      fundingRate: 0.0001,
+      fundingPeriodHours: 1,
+      nextFundingTime: null,
+      maxLeverage: 50,
+      lastTradedPrice: 60.5,
+    });
+
+    const merged = mergeLiveMarkets(
+      [
+        {
+          id: 'mkt-sol',
+          slug: 'SOL-USDC',
+          symbol: 'SOL_USDC',
+          imageUrl: '',
+          priceHistory: [55, 57, 59, 60],
+          change24h: 9.09,
+          volume24h: 120,
+        },
+      ],
+      useMarketStore.getState().marketStatsBySymbol
+    );
+
+    expect(merged[0]?.priceHistory).toEqual([55, 57, 59, 61.2]);
+    expect(merged[0]?.change24h).toBe(9.09);
+    expect(merged[0]?.volume24h).toBe(120);
+  });
 });

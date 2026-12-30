@@ -51,3 +51,28 @@ model MarketFeed {
 
   @@unique([marketId, exchange])
 }
+
+model MarketTick {
+  time       DateTime @db.Timestamptz(6)
+  marketId   String   @map("market_id")
+  markPrice  Float    @map("mark_price")
+  indexPrice Float?   @map("index_price")
+
+  @@id([marketId, time])
+  @@index([marketId, time(sort: Desc)])
+  @@map("market_ticks")
+}
+
+model Trade {
+  id       String   @default(uuid())
+  time     DateTime @db.Timestamptz(6)
+  marketId String   @map("market_id")
+  symbol   String
+  price    Float
+  size     Float
+  side     String
+
+  @@id([id, time])
+  @@index([marketId, time(sort: Desc)])
+  @@map("trades")
+}

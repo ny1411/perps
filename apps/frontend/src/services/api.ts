@@ -1,13 +1,18 @@
-import type {
-  EnginePosition,
-  ExchangeId,
-  InsuranceFundSnapshot,
-  LiquidationRecord,
-  MarketCatalogItem,
-  MarketFeedConfig,
-  OrderTimeInForce,
-  UserSnapshotEvent,
+import {
+  formatTradeTime,
+  parseTradeTimestampMs,
+  type EnginePosition,
+  type ExchangeId,
+  type InsuranceFundSnapshot,
+  type LiquidationRecord,
+  type MarketCatalogItem,
+  type MarketFeedConfig,
+  type OrderTimeInForce,
+  type Trade,
+  type UserSnapshotEvent,
 } from '../types/exchange';
+import type { ChartCandleWithVolume, ChartTimeframe } from '../lib/chartUtils';
+import type { UTCTimestamp } from 'lightweight-charts';
 
 export const API_BASE = '/api';
 
@@ -804,4 +809,88 @@ export function apiGetOperation(token: string, operationId: string, adminKey?: s
 
 export function apiGetCurrentUser(token: string) {
   return request<{ status: string; user: { id: string; username: string; email: string; isAdmin: boolean } }>('/auth/me', { token });
+}
+
+export async function apiGetMarketTrades(
+  marketId: string,
+  limit = 50
+): Promise<Trade[]> {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  const res = await request<{
+    status: string;
+    trades?: Array<{
+      id: string;
+      marketId: string;
+      symbol: string;
+      price: number;
+      size: number;
+      side: 'buy' | 'sell';
+      time: string;
+    }>;
+  }>(`/markets/${encodeURIComponent(marketId)}/trades?${qs.toString()}`, {
+    method: 'GET',
+    retry: 1,
+  });
+
+  return (res.trades ?? [])
+    .filter(
+      (t) =>
+        typeof t.id === 'string' &&
+        Number.isFinite(Number(t.price)) &&
+        Number(t.price) > 0 &&
+        Number.isFinite(Number(t.size)) &&
+        Number(t.size) > 0
+    )
+    .map((t) => {
+      const timestampMs = parseTradeTimestampMs(t.time);
+      return {
+        id: t.id,
+        marketId: t.marketId,
+        symbol: t.symbol,
+        price: Number(t.price),
+        size: Number(t.size),
+        side: t.side === 'sell' ? 'sell' : 'buy',
+        time: formatTradeTime(t.time, timestampMs),
+        timestampMs,
+      };
+    });
+}
+
+export async function apiGetMarketCandles(
+  marketId: string,
+  timeframe: ChartTimeframe,
+  params?: { from?: number; to?: number; limit?: number }
+): Promise<ChartCandleWithVolume[]> {
+  const qs = new URLSearchParams({ timeframe });
+  if (params?.from !== undefined) qs.set('from', String(params.from));
+  if (params?.to !== undefined) qs.set('to', String(params.to));
+  if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+
+  const res = await request<{
+    status: string;
+    timeframe: ChartTimeframe;
+    candles?: Array<{
+      time: number;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volume?: number;
+    }>;
+  }>(`/markets/${encodeURIComponent(marketId)}/candles?${qs.toString()}`, {
+    method: 'GET',
+    retry: 1,
+  });
+
+  return (res.candles ?? []).map((bar) => ({
+    time: Number(bar.time) as UTCTimestamp,
+    open: Number(bar.open),
+    high: Number(bar.high),
+    low: Number(bar.low),
+    close: Number(bar.close),
+    volume:
+      typeof bar.volume === 'number' && Number.isFinite(bar.volume)
+        ? bar.volume
+        : 0,
+  }));
 }

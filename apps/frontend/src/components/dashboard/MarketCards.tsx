@@ -77,10 +77,14 @@ export function MarketCards({
       >
         {markets.slice(0, 4).map((m) => {
           const history = m.priceHistory || [];
+          const displayPrice =
+            m.markPrice > 0 ? m.markPrice : (history[history.length - 1] ?? 0);
           const change =
-            history.length > 1 && history[0]! > 0
-              ? (history[history.length - 1]! / history[0]! - 1) * 100
-              : null;
+            m.change24h !== undefined && m.change24h !== null
+              ? m.change24h
+              : history.length > 1 && history[0]! > 0
+                ? (history[history.length - 1]! / history[0]! - 1) * 100
+                : null;
           return (
             <button
               key={m.id}
@@ -108,13 +112,13 @@ export function MarketCards({
                 <ArrowUpRight size={17} />
               </div>
               <div className="market-tile-price">
-                {m.markPrice > 0 ? `$${formatPrice(m.markPrice)}` : "—"}
+                {displayPrice > 0 ? `$${formatPrice(displayPrice)}` : "—"}
               </div>
               <span className={change !== null && change < 0 ? "red" : "green"}>
                 {change === null
                   ? "Awaiting price history"
                   : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}
-                <small className="muted"> session</small>
+                <small className="muted"> {m.change24h != null ? "24h" : "session"}</small>
               </span>
               <div className="tile-spark">
                 {history.length > 1 ? (

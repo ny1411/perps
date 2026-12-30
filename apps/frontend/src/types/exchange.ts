@@ -28,6 +28,8 @@ export interface MarketInfo {
   stepSize: number;
   tickSize: number;
   priceHistory?: number[];
+  change24h?: number | null;
+  volume24h?: number;
 }
 
 export interface MarketCatalogItem {
@@ -35,6 +37,9 @@ export interface MarketCatalogItem {
   slug: string;
   symbol: string;
   imageUrl: string;
+  priceHistory?: number[];
+  change24h?: number | null;
+  volume24h?: number;
 }
 
 export interface EnginePosition {
@@ -126,8 +131,34 @@ export function marketCatalogItemToInfo(item: MarketCatalogItem): MarketInfo {
     maxLeverage: 50,
     stepSize: 0.01,
     tickSize: 0.01,
-    priceHistory: [],
+    priceHistory: Array.isArray(item.priceHistory) ? item.priceHistory : [],
+    change24h: item.change24h ?? null,
+    volume24h: item.volume24h ?? 0,
   };
+}
+
+export function parseTradeTimestampMs(rawTime: unknown): number {
+  if (typeof rawTime === 'string' && rawTime.trim()) {
+    const parsed = Date.parse(rawTime);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  if (typeof rawTime === 'number' && Number.isFinite(rawTime)) {
+    return rawTime;
+  }
+  return Date.now();
+}
+
+export function formatTradeTime(rawTime: unknown, timestampMs: number): string {
+  if (typeof rawTime === 'string' && rawTime.trim() && !Number.isFinite(Date.parse(rawTime))) {
+    return rawTime;
+  }
+  return new Date(timestampMs).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 }
 
 export function formatFundingCountdown(

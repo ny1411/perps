@@ -1,4 +1,10 @@
-import type { OrderbookSnapshot, Trade, UserSnapshotEvent } from '../types/exchange';
+import {
+  formatTradeTime,
+  parseTradeTimestampMs,
+  type OrderbookSnapshot,
+  type Trade,
+  type UserSnapshotEvent,
+} from '../types/exchange';
 
 function resolveDefaultWsUrl(): string {
   const configured = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
@@ -23,30 +29,6 @@ function parseOptionalNumber(value: unknown): number | null {
   if (value == null || value === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-function parseTradeTimestampMs(rawTime: unknown): number {
-  if (typeof rawTime === 'string' && rawTime.trim()) {
-    const parsed = Date.parse(rawTime);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  if (typeof rawTime === 'number' && Number.isFinite(rawTime)) {
-    return rawTime;
-  }
-  return Date.now();
-}
-
-function formatTradeTime(rawTime: unknown, timestampMs: number): string {
-  if (typeof rawTime === 'string' && rawTime.trim() && !Number.isFinite(Date.parse(rawTime))) {
-    return rawTime;
-  }
-  return new Date(timestampMs).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 }
 
 export class MarketDataClient {
