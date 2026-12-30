@@ -22,6 +22,7 @@ export async function processClientWebSocketMarketMessage() {
 				nextFundingTime: orderbook.nextFundingTimeMs ?? null,
 				maxLeverage: orderbook.maxLeverage ?? DEFAULT_MAX_LEVERAGE,
 				lastTradedPrice: orderbook.lastTradedPrice,
+				timestamp: Date.now(),
 			};
 
 			await publisher.xAdd('client-ws', '*', {

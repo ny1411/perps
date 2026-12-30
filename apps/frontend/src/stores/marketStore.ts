@@ -41,6 +41,7 @@ export interface MarketStoreActions {
   setSelectedPrice: (price: number | null) => void;
   ingestOrderbook: (snapshot: OrderbookSnapshot, nowMs?: number) => void;
   ingestTrade: (trade: Trade) => void;
+  hydrateTrades: (symbol: string, trades: readonly Trade[]) => void;
   addOpenOrder: (order: OpenOrder) => void;
   removeOpenOrder: (orderId: string) => void;
   clearSessionOrders: () => void;
@@ -177,6 +178,9 @@ export const useMarketStore = create<MarketStore>()((set, get) => ({
 
     set((state) => {
       const prevTrades = state.tradesBySymbol[symbolKey] ?? [];
+      if (prevTrades.some((existing) => existing.id === trade.id)) {
+        return state;
+      }
       const nextTrades = [trade, ...prevTrades].slice(0, MAX_TRADES_PER_SYMBOL);
       const prevTicks = state.ticksBySymbol[symbolKey] ?? [];
       const nextTicks = [
@@ -192,6 +196,34 @@ export const useMarketStore = create<MarketStore>()((set, get) => ({
         ticksBySymbol: {
           ...state.ticksBySymbol,
           [symbolKey]: nextTicks,
+        },
+      };
+    });
+  },
+
+  hydrateTrades: (symbol, trades) => {
+    if (!symbol || trades.length === 0) return;
+
+    set((state) => {
+      const prevTrades = state.tradesBySymbol[symbol] ?? [];
+      const byId = new Map<string, Trade>();
+      for (const existing of prevTrades) {
+        byId.set(existing.id, existing);
+      }
+      for (const incoming of trades) {
+        if (!byId.has(incoming.id)) {
+          byId.set(incoming.id, incoming);
+        }
+      }
+
+      const merged = [...byId.values()]
+        .sort((a, b) => (b.timestampMs ?? 0) - (a.timestampMs ?? 0))
+        .slice(0, MAX_TRADES_PER_SYMBOL);
+
+      return {
+        tradesBySymbol: {
+          ...state.tradesBySymbol,
+          [symbol]: merged,
         },
       };
     });

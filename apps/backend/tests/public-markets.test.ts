@@ -18,6 +18,9 @@ process.env.ADMIN_SECRET = 'test-public-markets-admin-secret';
 process.env.SKIP_ENGINE_REPLY_LOOP = '1';
 
 const mockMarketFindMany = mock(async (_args?: any) => [] as any[]);
+const mockMarketFindFirst = mock(async (_args?: any) => null as any);
+const mockQueryRawUnsafe = mock(async (_query: string, ..._values: unknown[]) => [] as any[]);
+const mockExecuteRawUnsafe = mock(async (_query: string, ..._values: unknown[]) => 0);
 const mockUserFindFirst = mock(async (_args?: any) => null as any);
 const mockUserFindUnique = mock(async (_args?: any) => null as any);
 const mockSendToEngineQueue = mock(async (msg: any) => {
@@ -58,8 +61,10 @@ mock.module('db', () => ({
 			findMany: mockMarketFindMany,
 			create: mock(async () => ({})),
 			findUnique: mock(async () => null),
-			findFirst: mock(async () => null),
+			findFirst: mockMarketFindFirst,
 		},
+		$queryRawUnsafe: mockQueryRawUnsafe,
+		$executeRawUnsafe: mockExecuteRawUnsafe,
 	},
 	Prisma: RealPrisma,
 }));
@@ -129,6 +134,12 @@ describe('Public market catalog and protected trading routes', () => {
 		process.env.ADMIN_SECRET = 'test-public-markets-admin-secret';
 		mockMarketFindMany.mockReset();
 		mockMarketFindMany.mockResolvedValue([]);
+		mockMarketFindFirst.mockReset();
+		mockMarketFindFirst.mockResolvedValue(null);
+		mockQueryRawUnsafe.mockReset();
+		mockQueryRawUnsafe.mockResolvedValue([]);
+		mockExecuteRawUnsafe.mockReset();
+		mockExecuteRawUnsafe.mockResolvedValue(0);
 		mockUserFindFirst.mockReset();
 		mockUserFindUnique.mockReset();
 		mockSendToEngineQueue.mockClear();
@@ -157,6 +168,23 @@ describe('Public market catalog and protected trading routes', () => {
 			},
 		]);
 
+		mockQueryRawUnsafe.mockResolvedValueOnce([
+			{
+				market_id: 'mkt-sol',
+				bucket: new Date('2026-12-30T10:00:00.000Z'),
+				open: 50,
+				close: 55,
+				volume: 12,
+			},
+			{
+				market_id: 'mkt-sol',
+				bucket: new Date('2026-12-30T11:00:00.000Z'),
+				open: 55,
+				close: 60,
+				volume: 8,
+			},
+		]);
+
 		const res = await fetch(`${baseUrl}/markets`);
 		const body = (await res.json()) as {
 			status: string;
@@ -182,12 +210,18 @@ describe('Public market catalog and protected trading routes', () => {
 					slug: 'SOL-USDC',
 					symbol: 'SOL_USDC',
 					imageUrl: 'https://example.com/sol.png',
+					priceHistory: [55, 60],
+					change24h: 20,
+					volume24h: 20,
 				},
 				{
 					id: 'mkt-btc',
 					slug: 'BTC-USDC',
 					symbol: 'BTC_USDC',
 					imageUrl: 'https://example.com/btc.png',
+					priceHistory: [],
+					change24h: null,
+					volume24h: 0,
 				},
 			],
 		});
@@ -326,5 +360,100 @@ describe('Public market catalog and protected trading routes', () => {
 			const res = await fetch(`${baseUrl}${check.path}`, check.init);
 			expect(res.status).toBe(401);
 		}
+	});
+
+	test('GET /markets/:marketId/trades and /candles serve public history with validation', async () => {
+		const missingRes = await fetch(`${baseUrl}/markets/missing-mkt/trades`);
+		expect(missingRes.status).toBe(404);
+
+		const badLimit = await fetch(`${baseUrl}/markets/mkt-sol/trades?limit=0`);
+		expect(badLimit.status).toBe(400);
+
+		const badTf = await fetch(`${baseUrl}/markets/mkt-sol/candles?timeframe=2m`);
+		expect(badTf.status).toBe(400);
+
+		const unsupported1s = await fetch(
+			`${baseUrl}/markets/mkt-sol/candles?timeframe=1s`,
+		);
+		expect(unsupported1s.status).toBe(400);
+
+		mockMarketFindFirst.mockResolvedValueOnce({ id: 'mkt-sol' });
+		mockQueryRawUnsafe.mockResolvedValueOnce([
+			{
+				id: 'fill-1',
+				market_id: 'mkt-sol',
+				symbol: 'SOL_USDC',
+				price: 58.66,
+				size: 2.5,
+				side: 'buy',
+				time: new Date('2026-12-30T18:20:00.000Z'),
+			},
+		]);
+
+		const tradesRes = await fetch(`${baseUrl}/markets/SOL-USDC/trades?limit=500`);
+		expect(tradesRes.status).toBe(200);
+		const tradesBody = (await tradesRes.json()) as {
+			status: string;
+			trades: Array<Record<string, unknown>>;
+		};
+		expect(tradesBody.status).toBe('success');
+		expect(tradesBody.trades).toEqual([
+			{
+				id: 'fill-1',
+				marketId: 'mkt-sol',
+				symbol: 'SOL_USDC',
+				price: 58.66,
+				size: 2.5,
+				side: 'buy',
+				time: '2026-12-30T18:20:00.000Z',
+			},
+		]);
+		expect(tradesBody.trades[0]).not.toHaveProperty('makerId');
+		expect(tradesBody.trades[0]).not.toHaveProperty('takerId');
+		expect(tradesBody.trades[0]).not.toHaveProperty('makerOrderId');
+		expect(tradesBody.trades[0]).not.toHaveProperty('takerOrderId');
+		expect(mockQueryRawUnsafe.mock.calls[0]?.[2]).toBe(200);
+
+		mockMarketFindFirst.mockResolvedValueOnce({ id: 'mkt-sol' });
+		mockQueryRawUnsafe.mockResolvedValueOnce([
+			{
+				time: 1798654800,
+				open: 58.6,
+				high: 58.7,
+				low: 58.5,
+				close: 58.66,
+				volume: 2.5,
+			},
+		]);
+		const candlesRes = await fetch(
+			`${baseUrl}/markets/mkt-sol/candles?timeframe=1m&limit=100`,
+		);
+		expect(candlesRes.status).toBe(200);
+		expect(await candlesRes.json()).toEqual({
+			status: 'success',
+			timeframe: '1m',
+			candles: [
+				{
+					time: 1798654800,
+					open: 58.6,
+					high: 58.7,
+					low: 58.5,
+					close: 58.66,
+					volume: 2.5,
+				},
+			],
+		});
+
+		// Verify 5m+ candles query without a 30-day minimum window
+		mockMarketFindFirst.mockResolvedValueOnce({ id: 'mkt-sol' });
+		mockQueryRawUnsafe.mockResolvedValueOnce([]);
+		const candles5mRes = await fetch(
+			`${baseUrl}/markets/mkt-sol/candles?timeframe=5m&limit=100`,
+		);
+		expect(candles5mRes.status).toBe(200);
+		const lastCandleQueryCall =
+			mockQueryRawUnsafe.mock.calls[mockQueryRawUnsafe.mock.calls.length - 1];
+		expect(String(lastCandleQueryCall?.[0])).toContain('mark_candles_5m');
+		expect(lastCandleQueryCall).toHaveLength(4);
 	});
 });

@@ -1,5 +1,7 @@
 services:
   nginx:
+    ports:
+      - "443:443"
     volumes:
       - ./deploy/nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro
       - ${TLS_CERTS_DIR:-./deploy/certs}:/etc/nginx/certs:ro

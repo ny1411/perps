@@ -29,6 +29,7 @@ import {
   useInsuranceFundQuery,
   useLiquidationsQuery,
   useMarketsQuery,
+  useMarketTradesQuery,
 } from '../hooks/useExchangeQueries';
 import { decodeJwt, isAuthenticated } from '../services/api';
 import { updateMarketSocketAuth, useMarketStore } from '../stores/marketStore';
@@ -147,6 +148,16 @@ export const TradingTerminal: React.FC<TradingTerminalProps> = ({
   }, [markets, marketSlug, selectedMarketId]);
 
   const activeSymbol = currentMarket?.symbol ?? null;
+  const activeMarketId = currentMarket?.id ?? null;
+  const marketTradesQuery = useMarketTradesQuery(activeMarketId, 50);
+  const hydrateTrades = useMarketStore((state) => state.hydrateTrades);
+
+  useEffect(() => {
+    if (activeSymbol && marketTradesQuery.data && marketTradesQuery.data.length > 0) {
+      hydrateTrades(activeSymbol, marketTradesQuery.data);
+    }
+  }, [activeSymbol, marketTradesQuery.data, hydrateTrades]);
+
   const orderbook = useMarketStore((state) =>
     activeSymbol ? state.orderbookBySymbol[activeSymbol] ?? null : null
   );

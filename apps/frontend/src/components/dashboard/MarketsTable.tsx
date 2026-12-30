@@ -222,7 +222,11 @@ export const MarketsTable: React.FC<MarketsTableProps> = ({
                     </td>
 
                     <td className="py-3.5 px-4 font-mono font-semibold text-white tabular-nums text-sm">
-                      {market.markPrice > 0 ? `$${formatPrice(market.markPrice)}` : '—'}
+                      {market.markPrice > 0
+                        ? `$${formatPrice(market.markPrice)}`
+                        : history.length > 0
+                          ? `$${formatPrice(history[history.length - 1])}`
+                          : '—'}
                     </td>
 
                     <td className="py-3.5 px-4 hidden md:table-cell font-mono tabular-nums text-zinc-300">

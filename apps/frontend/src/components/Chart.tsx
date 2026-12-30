@@ -24,9 +24,11 @@ import {
   upsertCandleFromTrade,
   volumeColorForBar,
   type ChartCandleBar,
+  type ChartCandleWithVolume,
   type ChartTick,
   type ChartTimeframe,
 } from '../lib/chartUtils';
+import { useMarketCandlesQuery } from '../hooks/useExchangeQueries';
 import { useMarketStore } from '../stores/marketStore';
 import {
   formatPrice,
@@ -42,7 +44,7 @@ interface ChartProps {
   market: MarketInfo | null;
   trades?: Trade[];
   activePosition?: Position | null;
-  initialCandles?: ChartCandleBar[];
+  initialCandles?: ChartCandleWithVolume[];
 }
 
 interface OhlcvReadout {
@@ -93,6 +95,13 @@ export const Chart: React.FC<ChartProps> = ({
   const marketSymbol = market?.symbol ?? '';
   const markPrice = market?.markPrice ?? 0;
 
+  const candlesQuery = useMarketCandlesQuery(
+    initialCandles === undefined && marketId ? marketId : null,
+    timeframe,
+    300
+  );
+  const resolvedInitialCandles = initialCandles ?? candlesQuery.data;
+
   const hasTicks = useMarketStore((state) =>
     Boolean(marketSymbol && (state.ticksBySymbol[marketSymbol]?.length ?? 0) > 0)
   );
@@ -103,9 +112,9 @@ export const Chart: React.FC<ChartProps> = ({
           (markPrice > 0 ||
             hasTicks ||
             trades.length > 0 ||
-            (initialCandles && initialCandles.length > 0))
+            (resolvedInitialCandles && resolvedInitialCandles.length > 0))
       ),
-    [marketId, markPrice, hasTicks, trades.length, initialCandles]
+    [marketId, markPrice, hasTicks, trades.length, resolvedInitialCandles]
   );
 
   // Create one chart instance per mount and clean it up on unmount
@@ -213,7 +222,7 @@ export const Chart: React.FC<ChartProps> = ({
     });
   }, [timeframe]);
 
-  // Load dataset only when market or timeframe changes (preserving zoom/pan on live ticks)
+  // Load dataset only when market, timeframe, or fetched history changes
   useEffect(() => {
     const candleSeries = candleSeriesRef.current;
     const volumeSeries = volumeSeriesRef.current;
@@ -235,8 +244,33 @@ export const Chart: React.FC<ChartProps> = ({
       ? useMarketStore.getState().ticksBySymbol[marketSymbol] ?? []
       : [];
 
-    const combinedTicks: ChartTick[] = [...storedTicks];
-    if (storedTicks.length === 0) {
+    const lastDbBar =
+      resolvedInitialCandles && resolvedInitialCandles.length > 0
+        ? resolvedInitialCandles[resolvedInitialCandles.length - 1]
+        : undefined;
+    const lastDbBucket = lastDbBar ? Number(lastDbBar.time) : null;
+    const candlesWatermarkMs =
+      candlesQuery.dataUpdatedAt > 0
+        ? candlesQuery.dataUpdatedAt - 1_500
+        : lastDbBucket !== null
+          ? lastDbBucket * 1000
+          : 0;
+
+    const combinedTicks: ChartTick[] = storedTicks.filter((tick) => {
+      if (lastDbBucket === null) return true;
+      const bucket = Number(toCandleBucketTimestamp(tick.timeMs, timeframe));
+      if (bucket > lastDbBucket) return true;
+      if (
+        bucket === lastDbBucket &&
+        tick.volume === 0 &&
+        (lastDbBar?.volume ?? 0) === 0
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (storedTicks.length === 0 && (!resolvedInitialCandles || resolvedInitialCandles.length === 0)) {
       for (const trade of trades) {
         if (trade.price > 0) {
           combinedTicks.push({
@@ -256,13 +290,15 @@ export const Chart: React.FC<ChartProps> = ({
     }
 
     for (const trade of trades) {
-      processedTradeIdsRef.current.add(trade.id);
+      if (lastDbBucket === null || (trade.timestampMs ?? 0) <= candlesWatermarkMs) {
+        processedTradeIdsRef.current.add(trade.id);
+      }
     }
 
     const { candles, volumes } = buildCandlesFromTicks(
       combinedTicks,
       timeframe,
-      initialCandles
+      resolvedInitialCandles
     );
 
     candleSeries.setData(candles);
@@ -286,7 +322,7 @@ export const Chart: React.FC<ChartProps> = ({
     } else {
       setLatestBar(null);
     }
-  }, [marketId, marketSymbol, timeframe, initialCandles]);
+  }, [marketId, marketSymbol, timeframe, resolvedInitialCandles]);
 
   // Apply live mark price updates in place via series.update without resetting zoom/pan
   useEffect(() => {
@@ -300,6 +336,9 @@ export const Chart: React.FC<ChartProps> = ({
       prevCandle && rawBucket < prevCandle.time ? prevCandle.time : rawBucket
     ) as UTCTimestamp;
     const isNewBucket = !prevCandle || bucketTime > prevCandle.time;
+
+    // Preserve matched-trade OHLCV when the active bucket already contains fills.
+    if (!isNewBucket && activeVolumeRef.current > 0) return;
 
     const nextCandle = upsertCandleFromMark(prevCandle, bucketTime, markPrice);
     const nextVolumeValue = isNewBucket ? 0 : activeVolumeRef.current;

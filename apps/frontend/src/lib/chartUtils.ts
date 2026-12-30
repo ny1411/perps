@@ -21,6 +21,9 @@ export const TIMEFRAME_SECONDS: Record<ChartTimeframe, number> = {
 };
 
 export type ChartCandleBar = CandlestickData<UTCTimestamp>;
+export interface ChartCandleWithVolume extends ChartCandleBar {
+  volume?: number;
+}
 export type ChartVolumeBar = HistogramData<UTCTimestamp>;
 
 export interface ChartTick {
@@ -54,7 +57,7 @@ export function volumeColorForBar(open: number, close: number): string {
 export function buildCandlesFromTicks(
   ticks: readonly ChartTick[],
   timeframe: ChartTimeframe,
-  initialCandles?: readonly ChartCandleBar[]
+  initialCandles?: readonly ChartCandleWithVolume[]
 ): { candles: ChartCandleBar[]; volumes: ChartVolumeBar[] } {
   const byTime = new Map<number, { candle: ChartCandleBar; volume: number }>();
 
@@ -71,6 +74,10 @@ export function buildCandlesFromTicks(
         continue;
       }
       const time = Math.floor(timeSec) as UTCTimestamp;
+      const initialVol =
+        typeof bar.volume === 'number' && Number.isFinite(bar.volume) && bar.volume > 0
+          ? bar.volume
+          : 0;
       byTime.set(time, {
         candle: {
           time,
@@ -79,7 +86,7 @@ export function buildCandlesFromTicks(
           low: bar.low,
           close: bar.close,
         },
-        volume: 0,
+        volume: initialVol,
       });
     }
   }
