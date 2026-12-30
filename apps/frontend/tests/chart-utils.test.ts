@@ -110,17 +110,17 @@ describe('Chart candle and UTCTimestamp helpers', () => {
     expect(step3.volume.color).toBe(DOWN_VOLUME_COLOR);
   });
 
-  test('supports 1s timeframe buckets and preserves initialCandles volume', () => {
-    const tSec = 1_735_400_005;
-    expect(CHART_TIMEFRAMES).toContain('1s');
-    expect(toCandleBucketTimestamp(tSec * 1000 + 750, '1s')).toBe(tSec as any);
+  test('keeps 1m as minimum timeframe and preserves initialCandles volume', () => {
+    const tSec = 1_735_400_040;
+    expect(CHART_TIMEFRAMES).toEqual(['1m', '5m', '15m', '1h', '4h', '1D']);
+    expect(toCandleBucketTimestamp(tSec * 1000 + 35_000, '1m')).toBe(tSec as any);
 
     const { candles, volumes } = buildCandlesFromTicks(
       [
-        { timeMs: (tSec + 1) * 1000, price: 60, volume: 0 },
-        { timeMs: (tSec + 1) * 1000 + 400, price: 61, volume: 2 },
+        { timeMs: (tSec + 65) * 1000, price: 60, volume: 0 },
+        { timeMs: (tSec + 75) * 1000, price: 61, volume: 2 },
       ],
-      '1s',
+      '1m',
       [
         {
           time: tSec as any,
@@ -140,7 +140,7 @@ describe('Chart candle and UTCTimestamp helpers', () => {
       color: UP_VOLUME_COLOR,
     });
     expect(volumes[1]).toEqual({
-      time: (tSec + 1) as any,
+      time: (tSec + 60) as any,
       value: 2,
       color: UP_VOLUME_COLOR,
     });

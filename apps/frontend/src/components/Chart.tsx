@@ -63,13 +63,6 @@ function formatReadoutTime(timeSec: number, timeframe: ChartTimeframe): string {
   if (timeframe === '1D') {
     return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
-  if (timeframe === '1s') {
-    return date.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  }
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
@@ -225,7 +218,7 @@ export const Chart: React.FC<ChartProps> = ({
   // Update time scale seconds visibility when timeframe changes
   useEffect(() => {
     chartRef.current?.timeScale().applyOptions({
-      secondsVisible: timeframe === '1s' || timeframe === '1m' || timeframe === '5m',
+      secondsVisible: timeframe === '1m' || timeframe === '5m',
     });
   }, [timeframe]);
 

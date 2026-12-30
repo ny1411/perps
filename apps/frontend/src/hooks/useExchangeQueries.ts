@@ -96,7 +96,7 @@ export function useMarketCandlesQuery(
     queryKey: exchangeKeys.marketCandles(marketId, timeframe),
     queryFn: () => apiGetMarketCandles(marketId!, timeframe, { limit }),
     enabled: Boolean(marketId),
-    staleTime: timeframe === '1s' ? 2_000 : 15_000,
+    staleTime: timeframe === '1m' ? 5_000 : 15_000,
   });
 }
 

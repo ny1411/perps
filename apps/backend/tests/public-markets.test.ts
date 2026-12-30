@@ -372,6 +372,11 @@ describe('Public market catalog and protected trading routes', () => {
 		const badTf = await fetch(`${baseUrl}/markets/mkt-sol/candles?timeframe=2m`);
 		expect(badTf.status).toBe(400);
 
+		const unsupported1s = await fetch(
+			`${baseUrl}/markets/mkt-sol/candles?timeframe=1s`,
+		);
+		expect(unsupported1s.status).toBe(400);
+
 		mockMarketFindFirst.mockResolvedValueOnce({ id: 'mkt-sol' });
 		mockQueryRawUnsafe.mockResolvedValueOnce([
 			{
@@ -421,12 +426,12 @@ describe('Public market catalog and protected trading routes', () => {
 			},
 		]);
 		const candlesRes = await fetch(
-			`${baseUrl}/markets/mkt-sol/candles?timeframe=1s&limit=100`,
+			`${baseUrl}/markets/mkt-sol/candles?timeframe=1m&limit=100`,
 		);
 		expect(candlesRes.status).toBe(200);
 		expect(await candlesRes.json()).toEqual({
 			status: 'success',
-			timeframe: '1s',
+			timeframe: '1m',
 			candles: [
 				{
 					time: 1798654800,
@@ -438,5 +443,17 @@ describe('Public market catalog and protected trading routes', () => {
 				},
 			],
 		});
+
+		// Verify 5m+ candles query without a 30-day minimum window
+		mockMarketFindFirst.mockResolvedValueOnce({ id: 'mkt-sol' });
+		mockQueryRawUnsafe.mockResolvedValueOnce([]);
+		const candles5mRes = await fetch(
+			`${baseUrl}/markets/mkt-sol/candles?timeframe=5m&limit=100`,
+		);
+		expect(candles5mRes.status).toBe(200);
+		const lastCandleQueryCall =
+			mockQueryRawUnsafe.mock.calls[mockQueryRawUnsafe.mock.calls.length - 1];
+		expect(String(lastCandleQueryCall?.[0])).toContain('mark_candles_5m');
+		expect(lastCandleQueryCall).toHaveLength(4);
 	});
 });

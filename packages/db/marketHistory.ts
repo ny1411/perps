@@ -1,4 +1,4 @@
-export type CandleTimeframe = '1s' | '1m' | '5m' | '15m' | '1h' | '4h' | '1D';
+export type CandleTimeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1D';
 
 export interface SqlExecutor {
 	$queryRawUnsafe: <T = unknown>(
@@ -51,7 +51,7 @@ export interface MarketSparklineSummary {
 }
 
 const AGGREGATE_VIEWS: Record<
-	Exclude<CandleTimeframe, '1s'>,
+	CandleTimeframe,
 	{ markView: string; tradeView: string; maxAgeMs: number | null }
 > = {
 	'1m': {
@@ -87,7 +87,6 @@ const AGGREGATE_VIEWS: Record<
 };
 
 export const SUPPORTED_CANDLE_TIMEFRAMES: readonly CandleTimeframe[] = [
-	'1s',
 	'1m',
 	'5m',
 	'15m',
@@ -279,80 +278,6 @@ export async function queryMarketCandles(
 	const nowMs = options.nowMs ?? Date.now();
 	const toDate = options.to ?? new Date(nowMs);
 	const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 300)), 1000);
-
-	if (options.timeframe === '1s') {
-		const minWindowDate = new Date(nowMs - 24 * 60 * 60 * 1000);
-		const fromDate =
-			options.from && options.from.getTime() > minWindowDate.getTime()
-				? options.from
-				: minWindowDate;
-		if (fromDate.getTime() > toDate.getTime()) return [];
-
-		const rows = await db.$queryRawUnsafe<
-			Array<{
-				time: number | bigint | string;
-				open: number | string;
-				high: number | string;
-				low: number | string;
-				close: number | string;
-				volume: number | string;
-			}>
-		>(
-			`WITH mark_bars AS (
-				SELECT
-					time_bucket('1 second', "time") AS "bucket",
-					first("mark_price", "time") AS "open",
-					max("mark_price") AS "high",
-					min("mark_price") AS "low",
-					last("mark_price", "time") AS "close"
-				FROM "market_ticks"
-				WHERE "market_id" = $1
-					AND "time" >= $2
-					AND "time" <= $3
-				GROUP BY 1
-			),
-			trade_bars AS (
-				SELECT
-					time_bucket('1 second', "time") AS "bucket",
-					first("price", "time") AS "open",
-					max("price") AS "high",
-					min("price") AS "low",
-					last("price", "time") AS "close",
-					sum("size") AS "volume"
-				FROM "trades"
-				WHERE "market_id" = $1
-					AND "time" >= $2
-					AND "time" <= $3
-				GROUP BY 1
-			)
-			SELECT
-				EXTRACT(EPOCH FROM COALESCE(t."bucket", m."bucket"))::bigint AS "time",
-				COALESCE(t."open", m."open") AS "open",
-				COALESCE(t."high", m."high") AS "high",
-				COALESCE(t."low", m."low") AS "low",
-				COALESCE(t."close", m."close") AS "close",
-				COALESCE(t."volume", 0)::double precision AS "volume"
-			FROM mark_bars m
-			FULL OUTER JOIN trade_bars t ON m."bucket" = t."bucket"
-			ORDER BY 1 DESC
-			LIMIT $4`,
-			options.marketId,
-			fromDate,
-			toDate,
-			limit,
-		);
-
-		return rows
-			.map((row) => ({
-				time: Number(row.time),
-				open: Number(row.open),
-				high: Number(row.high),
-				low: Number(row.low),
-				close: Number(row.close),
-				volume: Number(row.volume),
-			}))
-			.reverse();
-	}
 
 	const spec = AGGREGATE_VIEWS[options.timeframe];
 	const minAllowedFrom =
