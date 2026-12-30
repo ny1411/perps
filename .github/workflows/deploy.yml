@@ -32,6 +32,10 @@ jobs:
       - name: Resolve target commit and image names
         id: meta
         run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "Manual deployment must be dispatched from refs/heads/main (got ${{ github.ref }})." >&2
+            exit 1
+          fi
           target_sha="${{ github.event.workflow_run.head_sha || github.sha }}"
           repo_lower="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
           echo "sha=${target_sha}" >> "$GITHUB_OUTPUT"
@@ -141,11 +145,36 @@ jobs:
           BUN_IMAGE: ${{ needs.build-and-push.outputs.bun_image }}
           NGINX_IMAGE: ${{ needs.build-and-push.outputs.nginx_image }}
         run: |
-          printf -v login_cmd 'docker login ghcr.io -u %q --password-stdin' "$GHCR_USER"
-          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" "${EC2_USER}@${EC2_HOST}" "$login_cmd"
+          ssh_opts=(
+            -i ~/.ssh/deploy_key
+            -p "$EC2_SSH_PORT"
+            -o BatchMode=yes
+            -o ConnectTimeout=15
+            -o ServerAliveInterval=15
+            -o ServerAliveCountMax=4
+          )
 
-          printf -v deploy_cmd 'bash -s -- %q %q %q %q' "$EC2_APP_DIR" "$TARGET_SHA" "$BUN_IMAGE" "$NGINX_IMAGE"
-          tr -d '\r' < deploy/ec2-deploy.sh | ssh -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" "${EC2_USER}@${EC2_HOST}" "$deploy_cmd"
+          printf -v login_cmd 'docker login ghcr.io -u %q --password-stdin' "$GHCR_USER"
+          printf '%s\n' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" "${EC2_USER}@${EC2_HOST}" "$login_cmd"
+
+          remote_script="$(ssh -n "${ssh_opts[@]}" "${EC2_USER}@${EC2_HOST}" 'mktemp /tmp/ec2-deploy.XXXXXX.sh')"
+          if [ -z "$remote_script" ]; then
+            echo "Failed to create temporary deployment script on EC2" >&2
+            exit 1
+          fi
+          cleanup_remote_script() {
+            if [ -n "${remote_script:-}" ]; then
+              printf -v rm_cmd 'rm -f %q' "$remote_script"
+              ssh -n "${ssh_opts[@]}" "${EC2_USER}@${EC2_HOST}" "$rm_cmd" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup_remote_script EXIT
+
+          printf -v write_cmd 'cat > %q && chmod 700 %q' "$remote_script" "$remote_script"
+          tr -d '\r' < deploy/ec2-deploy.sh | ssh "${ssh_opts[@]}" "${EC2_USER}@${EC2_HOST}" "$write_cmd"
+
+          printf -v deploy_cmd 'bash %q %q %q %q %q < /dev/null' "$remote_script" "$EC2_APP_DIR" "$TARGET_SHA" "$BUN_IMAGE" "$NGINX_IMAGE"
+          ssh -n "${ssh_opts[@]}" "${EC2_USER}@${EC2_HOST}" "$deploy_cmd"
 
       - name: Log out of GHCR on EC2 and clean SSH key
         if: always()
@@ -155,7 +184,7 @@ jobs:
           EC2_SSH_PORT: ${{ secrets.EC2_SSH_PORT || '22' }}
         run: |
           if [ -f ~/.ssh/deploy_key ] && [ -n "$EC2_HOST" ] && [ -n "$EC2_USER" ]; then
-            ssh -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" "${EC2_USER}@${EC2_HOST}" "docker logout ghcr.io" >/dev/null 2>&1 || true
+            ssh -n -i ~/.ssh/deploy_key -p "$EC2_SSH_PORT" -o BatchMode=yes -o ConnectTimeout=15 "${EC2_USER}@${EC2_HOST}" "docker logout ghcr.io" >/dev/null 2>&1 || true
           fi
           rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
 
@@ -163,4 +192,9 @@ jobs:
         if: vars.HEALTHCHECK_URL
         env:
           HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL }}
-        run: curl -fsS "$HEALTHCHECK_URL" | grep -q '"ok"'
+        run: curl -fsS --retry 5 --retry-delay 2 --max-time 10 "$HEALTHCHECK_URL" | grep -q '"ok"'
+
+      - name: Warn when public healthcheck URL is unset
+        if: ${{ !vars.HEALTHCHECK_URL }}
+        run: |
+          echo "::warning::Repository or environment variable HEALTHCHECK_URL is unset; skipping external healthcheck verification."

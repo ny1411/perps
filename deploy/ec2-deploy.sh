@@ -49,24 +49,31 @@ COMPOSE_ARGS=(
 # Pull the prebuilt GHCR images directly before touching git or stopping containers.
 docker pull "$PERPS_BUN_IMAGE"
 docker pull "$PERPS_NGINX_IMAGE"
+EXPECTED_BUN_IMAGE_ID="$(docker image inspect -f '{{.Id}}' "$PERPS_BUN_IMAGE")"
+EXPECTED_NGINX_IMAGE_ID="$(docker image inspect -f '{{.Id}}' "$PERPS_NGINX_IMAGE")"
 
 # Capture currently running image IDs using base compose.yaml (works even before compose.prod.yaml exists on EC2).
 OLD_BUN_IMAGE_ID=""
 OLD_NGINX_IMAGE_ID=""
-OLD_BACKEND_CONTAINER="$(docker compose -f compose.yaml ps -q backend 2>/dev/null || true)"
-OLD_NGINX_CONTAINER="$(docker compose -f compose.yaml ps -q nginx 2>/dev/null || true)"
+OLD_NGINX_IMAGE_REF=""
+OLD_BACKEND_CONTAINER="$(docker compose -f compose.yaml ps -a -q backend 2>/dev/null || true)"
+OLD_NGINX_CONTAINER="$(docker compose -f compose.yaml ps -a -q nginx 2>/dev/null || true)"
 if [ -n "$OLD_BACKEND_CONTAINER" ]; then
   OLD_BUN_IMAGE_ID="$(docker inspect -f '{{.Image}}' "$OLD_BACKEND_CONTAINER" 2>/dev/null || true)"
 fi
 if [ -n "$OLD_NGINX_CONTAINER" ]; then
   OLD_NGINX_IMAGE_ID="$(docker inspect -f '{{.Image}}' "$OLD_NGINX_CONTAINER" 2>/dev/null || true)"
+  OLD_NGINX_IMAGE_REF="$(docker inspect -f '{{.Config.Image}}' "$OLD_NGINX_CONTAINER" 2>/dev/null || true)"
 fi
 
 # Create a local backup of Postgres, Redis, and engine_snapshots before stopping services.
-bash ./deploy/backup.sh
+bash ./deploy/backup.sh < /dev/null
 
 # Sync repository files on EC2 so compose.prod.yaml and deploy configs match TARGET_SHA.
-git fetch origin
+git fetch --prune origin main
+if ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+  git fetch origin "$TARGET_SHA"
+fi
 git cat-file -e "${TARGET_SHA}^{commit}"
 git checkout -B main "$TARGET_SHA"
 
@@ -84,13 +91,31 @@ all_services_running() {
   return 0
 }
 
+services_match_target_images() {
+  local cid actual_id
+  for svc in engine ws backend client-ws; do
+    cid="$(docker compose "${COMPOSE_ARGS[@]}" ps -q "$svc" 2>/dev/null || true)"
+    [ -n "$cid" ] || return 1
+    actual_id="$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true)"
+    [ "$actual_id" = "$EXPECTED_BUN_IMAGE_ID" ] || return 1
+  done
+
+  cid="$(docker compose "${COMPOSE_ARGS[@]}" ps -q nginx 2>/dev/null || true)"
+  [ -n "$cid" ] || return 1
+  actual_id="$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true)"
+  [ "$actual_id" = "$EXPECTED_NGINX_IMAGE_ID" ] || return 1
+
+  return 0
+}
+
 start_and_verify() {
   docker compose "${COMPOSE_ARGS[@]}" up -d --no-build --remove-orphans
 
   for _ in $(seq 1 30); do
     if curl -kfsS https://127.0.0.1/api/health | grep -q '"ok"' \
       && curl -kfsS https://127.0.0.1/ >/dev/null 2>&1 \
-      && all_services_running; then
+      && all_services_running \
+      && services_match_target_images; then
       return 0
     fi
     sleep 2
@@ -116,6 +141,9 @@ if ! start_and_verify; then
       docker compose "${COMPOSE_ARGS[@]}" up -d --no-build --remove-orphans || true
     else
       docker tag "$OLD_BUN_IMAGE_ID" perps-bun:latest
+      if [[ -n "$OLD_NGINX_IMAGE_REF" && "$OLD_NGINX_IMAGE_REF" != sha256:* ]]; then
+        docker tag "$OLD_NGINX_IMAGE_ID" "$OLD_NGINX_IMAGE_REF" || true
+      fi
       docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d --no-build --remove-orphans || true
     fi
     echo "If a Prisma migration ran before failure, restore the pre-deploy archive in ./backups per deploy/README.md." >&2
