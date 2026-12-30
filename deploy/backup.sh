@@ -20,13 +20,13 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 if [ "${SKIP_POSTGRES_BACKUP:-0}" != "1" ]; then
   echo "Backing up Postgres..."
-  docker compose exec -T postgres sh -c 'pg_dump --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  docker compose exec -T postgres sh -c 'pg_dump --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < /dev/null \
     | gzip > "$WORK_DIR/postgres.sql.gz"
 fi
 
 echo "Backing up Redis..."
 bgsave_rc=0
-bgsave_output="$(docker compose exec -T redis redis-cli BGSAVE 2>&1)" || bgsave_rc=$?
+bgsave_output="$(docker compose exec -T redis redis-cli BGSAVE < /dev/null 2>&1)" || bgsave_rc=$?
 bgsave_output="${bgsave_output//$'\r'/}"
 if [[ "$bgsave_output" == *"Background save already in progress"* ]]; then
   echo "Redis BGSAVE already in progress; waiting for completion..."
@@ -38,7 +38,7 @@ fi
 bgsave_done=0
 bgsave_status=""
 for _ in $(seq 1 60); do
-  info_output="$(docker compose exec -T redis redis-cli INFO persistence)"
+  info_output="$(docker compose exec -T redis redis-cli INFO persistence < /dev/null)"
   info_output="${info_output//$'\r'/}"
   in_progress="$(printf '%s\n' "$info_output" | awk -F: '/^rdb_bgsave_in_progress:/ {print $2; exit}')"
   bgsave_status="$(printf '%s\n' "$info_output" | awk -F: '/^rdb_last_bgsave_status:/ {print $2; exit}')"
@@ -60,10 +60,10 @@ if [ "$bgsave_status" != "ok" ]; then
   echo "Redis BGSAVE failed with status: ${bgsave_status:-unknown}" >&2
   exit 1
 fi
-docker compose cp redis:/data/dump.rdb "$WORK_DIR/redis-dump.rdb"
+docker compose cp redis:/data/dump.rdb "$WORK_DIR/redis-dump.rdb" < /dev/null
 
 echo "Backing up engine_snapshots..."
-docker compose exec -T engine sh -c 'tar -czf - -C /app/apps/engine/src/infrastructure/snapshot/data --exclude="*.tmp" .' \
+docker compose exec -T engine sh -c 'tar -czf - -C /app/apps/engine/src/infrastructure/snapshot/data --exclude="*.tmp" .' < /dev/null \
   > "$WORK_DIR/engine_snapshots.tar.gz"
 
 echo "Creating archive $ARCHIVE_PATH..."
@@ -75,7 +75,7 @@ if [ -n "${S3_BUCKET:-}" ]; then
   S3_PREFIX="${S3_PREFIX%/}"
   s3_dest="s3://$S3_BUCKET/${S3_PREFIX:+$S3_PREFIX/}$(basename "$ARCHIVE_PATH")"
   echo "Uploading to $s3_dest..."
-  aws s3 cp "$ARCHIVE_PATH" "$s3_dest"
+  aws s3 cp "$ARCHIVE_PATH" "$s3_dest" < /dev/null
 fi
 
 if [ "$KEEP_LOCAL_BACKUPS" -gt 0 ] 2>/dev/null; then
