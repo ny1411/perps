@@ -129,9 +129,8 @@ services:
       NGINX_REAL_IP_FROM: ${NGINX_REAL_IP_FROM:-}
     ports:
       - "80:80"
-      - "443:443"
     # To enable HTTPS/WSS in production, copy dereferenced certs into ./deploy/certs
-    # (or set TLS_CERTS_DIR) and run with deploy/compose.tls.yaml:
+    # (or set TLS_CERTS_DIR) and run with deploy/compose.tls.yaml, which exposes 443:443:
     #   docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d nginx
     depends_on:
       backend:
