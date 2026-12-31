@@ -82,16 +82,16 @@ export function loadBotConfig(
 	const rawMinBalance = parsePositiveNumberEnv(env.BOT_MIN_BALANCE, 50_000);
 	const minBalance = Math.min(rawMinBalance, initialBalance);
 
-	const takerMinIntervalMs = parsePositiveIntEnv(env.BOT_TAKER_MIN_MS, 4_000);
+	const takerMinIntervalMs = parsePositiveIntEnv(env.BOT_TAKER_MIN_MS, 1_000);
 	const takerMaxIntervalMs = Math.max(
 		takerMinIntervalMs,
-		parsePositiveIntEnv(env.BOT_TAKER_MAX_MS, 10_000),
+		parsePositiveIntEnv(env.BOT_TAKER_MAX_MS, 2_500),
 	);
 
-	const skewMinDurationMs = parsePositiveIntEnv(env.BOT_SKEW_MIN_MS, 45_000);
+	const skewMinDurationMs = parsePositiveIntEnv(env.BOT_SKEW_MIN_MS, 20_000);
 	const skewMaxDurationMs = Math.max(
 		skewMinDurationMs,
-		parsePositiveIntEnv(env.BOT_SKEW_MAX_MS, 120_000),
+		parsePositiveIntEnv(env.BOT_SKEW_MAX_MS, 45_000),
 	);
 
 	const leverageNum = Math.max(
@@ -121,7 +121,7 @@ export function loadBotConfig(
 			env.BOT_ORDER_NOTIONAL_USD,
 			250,
 		),
-		tickIntervalMs: parsePositiveIntEnv(env.BOT_TICK_INTERVAL_MS, 1_500),
+		tickIntervalMs: parsePositiveIntEnv(env.BOT_TICK_INTERVAL_MS, 1_000),
 		marketSyncIntervalMs: parsePositiveIntEnv(
 			env.BOT_MARKET_SYNC_INTERVAL_MS,
 			10_000,
@@ -149,11 +149,11 @@ export function loadBotConfig(
 		),
 		takerMaxDeviationPct: Math.min(
 			0.024,
-			parsePositiveNumberEnv(env.BOT_TAKER_MAX_DEVIATION_PCT, 0.015),
+			parsePositiveNumberEnv(env.BOT_TAKER_MAX_DEVIATION_PCT, 0.018),
 		),
 		maxRequestsPerMinute: parsePositiveIntEnv(
 			env.BOT_MAX_REQUESTS_PER_MIN,
-			220,
+			240,
 		),
 		marketFilter: parseCsvEnv(env.BOT_MARKETS),
 	};

@@ -122,14 +122,14 @@ export function getSkewParameters(
 
 	if (isFavoredSide) {
 		return {
-			spreadMultiplier: randomBetween(0.6, 0.85, rng),
-			sizeMultiplier: randomBetween(1.35, 1.9, rng),
+			spreadMultiplier: randomBetween(0.55, 0.8, rng),
+			sizeMultiplier: randomBetween(2.5, 4.0, rng),
 		};
 	}
 
 	return {
-		spreadMultiplier: randomBetween(1.15, 1.5, rng),
-		sizeMultiplier: randomBetween(0.6, 0.85, rng),
+		spreadMultiplier: randomBetween(1.15, 1.55, rng),
+		sizeMultiplier: randomBetween(0.25, 0.5, rng),
 	};
 }
 
@@ -316,12 +316,14 @@ export function diffOrderLadder(params: {
 }
 
 /**
- * Plans a small taker order that creates natural trades without sweeping deeper levels.
+ * Plans a taker order that can sweep 1 to 3 top levels inside mark-price bounds.
  */
 export function planTakerOrder(params: {
 	markPrice: number;
 	bestBid: BookLevel | null;
 	bestAsk: BookLevel | null;
+	bidLevels?: BookLevel[];
+	askLevels?: BookLevel[];
 	skew: SkewMode;
 	maxTakerDeviationPct: number;
 	rng?: () => number;
@@ -330,6 +332,8 @@ export function planTakerOrder(params: {
 		markPrice,
 		bestBid,
 		bestAsk,
+		bidLevels,
+		askLevels,
 		skew,
 		maxTakerDeviationPct,
 		rng = Math.random,
@@ -338,7 +342,7 @@ export function planTakerOrder(params: {
 	if (!Number.isFinite(markPrice) || markPrice <= 0) return null;
 
 	const buyProbability =
-		skew === 'positive' ? 0.68 : skew === 'negative' ? 0.32 : 0.5;
+		skew === 'positive' ? 0.8 : skew === 'negative' ? 0.2 : 0.5;
 	const preferredSide: 'buy' | 'sell' =
 		rng() < buyProbability ? 'buy' : 'sell';
 
@@ -347,39 +351,57 @@ export function planTakerOrder(params: {
 		return Math.abs(level.price - markPrice) / markPrice <= maxTakerDeviationPct;
 	};
 
-	let takerSide = preferredSide;
-	let targetLevel = takerSide === 'buy' ? bestAsk : bestBid;
+	const resolveOppositeLevels = (side: 'buy' | 'sell'): BookLevel[] => {
+		const rawLevels =
+			side === 'buy'
+				? (askLevels && askLevels.length > 0 ? askLevels : bestAsk ? [bestAsk] : [])
+				: (bidLevels && bidLevels.length > 0 ? bidLevels : bestBid ? [bestBid] : []);
+		return rawLevels.filter((level) => isWithinBand(level)).slice(0, 3);
+	};
 
-	if (!isWithinBand(targetLevel)) {
+	let takerSide = preferredSide;
+	let targetLevels = resolveOppositeLevels(takerSide);
+
+	if (targetLevels.length === 0) {
 		takerSide = preferredSide === 'buy' ? 'sell' : 'buy';
-		targetLevel = takerSide === 'buy' ? bestAsk : bestBid;
-		if (!isWithinBand(targetLevel)) {
+		targetLevels = resolveOppositeLevels(takerSide);
+		if (targetLevels.length === 0) {
 			return null;
 		}
 	}
 
+	const topLevel = targetLevels[0]!;
+	const maxSweepQty = targetLevels.reduce((sum, lvl) => sum + lvl.size, 0);
 	const qtyDecimals = getQtyDecimals(markPrice);
 	const minQty = Math.pow(10, -qtyDecimals);
 
-	// 80% partial fill (keeps level alive), 20% full level-1 rotation (never sweeps deeper).
-	const fillFraction =
-		rng() < 0.8 ? randomBetween(0.2, 0.6, rng) : randomBetween(0.85, 1.0, rng);
-	const rawQty = Math.min(targetLevel.size, targetLevel.size * fillFraction);
+	// Sweep between 80% and 250% of level-1 size, capped to top 3 in-band levels.
+	const fillMultiplier = randomBetween(0.8, 2.5, rng);
+	const rawQty = Math.min(maxSweepQty, topLevel.size * fillMultiplier);
 	const roundedQty =
-		targetLevel.size <= minQty
-			? targetLevel.size
+		maxSweepQty <= minQty
+			? maxSweepQty
 			: Math.min(
-					targetLevel.size,
+					maxSweepQty,
 					Math.max(minQty, Number(rawQty.toFixed(qtyDecimals))),
 				);
 	if (!Number.isFinite(roundedQty) || roundedQty <= 0) {
 		return null;
 	}
 
+	// Pick limit price from the deepest level needed to fill roundedQty when sending limit ioc.
+	let cumulative = 0;
+	let sweepPrice = topLevel.price;
+	for (const lvl of targetLevels) {
+		sweepPrice = lvl.price;
+		cumulative += lvl.size;
+		if (cumulative >= roundedQty) break;
+	}
+
 	const orderType: 'market' | 'limit' = rng() < 0.7 ? 'market' : 'limit';
 	const priceDecimals = getPriceDecimals(markPrice);
 	const qtyStr =
-		targetLevel.size <= minQty
+		maxSweepQty <= minQty
 			? formatFixedTrimmed(roundedQty, Math.max(qtyDecimals, 6))
 			: formatFixedTrimmed(roundedQty, qtyDecimals);
 
@@ -389,7 +411,7 @@ export function planTakerOrder(params: {
 		timeInForce: 'ioc',
 		qty: qtyStr,
 		...(orderType === 'limit'
-			? { price: formatFixedTrimmed(targetLevel.price, priceDecimals) }
+			? { price: formatFixedTrimmed(sweepPrice, priceDecimals) }
 			: {}),
 	};
 }

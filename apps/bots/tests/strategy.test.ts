@@ -99,11 +99,11 @@ describe('Bot market-making strategy helpers', () => {
 		};
 
 		const pos = sampleDepth('positive');
-		expect(pos.bidQtySum).toBeGreaterThan(pos.askQtySum * 1.4);
+		expect(pos.bidQtySum).toBeGreaterThan(pos.askQtySum * 4.0);
 		expect(pos.bidSpreadSum).toBeLessThan(pos.askSpreadSum);
 
 		const neg = sampleDepth('negative');
-		expect(neg.askQtySum).toBeGreaterThan(neg.bidQtySum * 1.4);
+		expect(neg.askQtySum).toBeGreaterThan(neg.bidQtySum * 4.0);
 		expect(neg.askSpreadSum).toBeLessThan(neg.bidSpreadSum);
 	});
 
@@ -161,29 +161,70 @@ describe('Bot market-making strategy helpers', () => {
 		expect(diff.missingCount).toBe(1);
 	});
 
-	test('planTakerOrder respects mark-price spike bounds and never exceeds best opposite level size', () => {
+	test('planTakerOrder sweeps 1 to 3 in-band levels within mark-price bounds and refuses spiked books', () => {
 		const rng = createSeededRng(55);
 		const safeOrder = planTakerOrder({
 			markPrice: 100,
 			bestBid: { price: 99.9, size: 3.5 },
 			bestAsk: { price: 100.1, size: 4.0 },
+			bidLevels: [
+				{ price: 99.9, size: 3.5 },
+				{ price: 99.7, size: 4.5 },
+				{ price: 99.5, size: 5.0 },
+			],
+			askLevels: [
+				{ price: 100.1, size: 4.0 },
+				{ price: 100.3, size: 4.5 },
+				{ price: 100.5, size: 5.0 },
+			],
 			skew: 'symmetric',
-			maxTakerDeviationPct: 0.015,
+			maxTakerDeviationPct: 0.018,
 			rng,
 		});
 		expect(safeOrder).not.toBeNull();
 		expect(safeOrder!.timeInForce).toBe('ioc');
-		const maxTargetSize = safeOrder!.takerSide === 'buy' ? 4.0 : 3.5;
-		expect(Number(safeOrder!.qty)).toBeGreaterThan(0);
-		expect(Number(safeOrder!.qty)).toBeLessThanOrEqual(maxTargetSize);
+		const maxThreeLevelSize = safeOrder!.takerSide === 'buy' ? 13.5 : 13.0;
+		const level1Size = safeOrder!.takerSide === 'buy' ? 4.0 : 3.5;
+		expect(Number(safeOrder!.qty)).toBeGreaterThanOrEqual(level1Size * 0.8);
+		expect(Number(safeOrder!.qty)).toBeLessThanOrEqual(
+			Math.min(maxThreeLevelSize, level1Size * 2.5),
+		);
 
-		// Outside 1.5% spike guard on both sides -> refuses to trade
+		// Confirm multi-level sweep picks > 100% of level 1 across samples
+		let sawMultiLevel = false;
+		for (let i = 0; i < 15; i += 1) {
+			const sample = planTakerOrder({
+				markPrice: 100,
+				bestBid: { price: 99.9, size: 2.0 },
+				bestAsk: { price: 100.1, size: 2.0 },
+				bidLevels: [
+					{ price: 99.9, size: 2.0 },
+					{ price: 99.7, size: 2.0 },
+					{ price: 99.5, size: 2.0 },
+				],
+				askLevels: [
+					{ price: 100.1, size: 2.0 },
+					{ price: 100.3, size: 2.0 },
+					{ price: 100.5, size: 2.0 },
+				],
+				skew: 'positive',
+				maxTakerDeviationPct: 0.018,
+				rng: createSeededRng(200 + i),
+			});
+			if (sample && Number(sample.qty) > 2.0) {
+				sawMultiLevel = true;
+				break;
+			}
+		}
+		expect(sawMultiLevel).toBe(true);
+
+		// Outside 1.8% spike guard on both sides -> refuses to trade
 		const spiked = planTakerOrder({
 			markPrice: 100,
 			bestBid: { price: 97.0, size: 10 },
 			bestAsk: { price: 103.0, size: 10 },
 			skew: 'symmetric',
-			maxTakerDeviationPct: 0.015,
+			maxTakerDeviationPct: 0.018,
 			rng,
 		});
 		expect(spiked).toBeNull();

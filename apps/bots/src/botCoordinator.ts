@@ -445,19 +445,23 @@ export class BotCoordinator {
 			sellDiff.immediateCancelOrderIds,
 		);
 
-		// Phase 2: Cancel drifted orders (capped per tick) so stale levels track markPrice.
-		await this.cancelOrderBatch(
-			this.buyHttp,
-			this.buyOrders,
-			market.id,
-			buyDiff.driftedCancelOrderIds,
-		);
-		await this.cancelOrderBatch(
-			this.sellHttp,
-			this.sellOrders,
-			market.id,
-			sellDiff.driftedCancelOrderIds,
-		);
+		// Phase 2: Cancel drifted orders (capped per tick) only while request budget has headroom.
+		if (this.buyHttp.getRemainingBudget(nowMs) >= 40) {
+			await this.cancelOrderBatch(
+				this.buyHttp,
+				this.buyOrders,
+				market.id,
+				buyDiff.driftedCancelOrderIds,
+			);
+		}
+		if (this.sellHttp.getRemainingBudget(nowMs) >= 40) {
+			await this.cancelOrderBatch(
+				this.sellHttp,
+				this.sellOrders,
+				market.id,
+				sellDiff.driftedCancelOrderIds,
+			);
+		}
 
 		// Phase 3: Replenish resting orders so 7 bids and 7 asks remain active.
 		await this.fillMissingSideOrders({
@@ -611,35 +615,36 @@ export class BotCoordinator {
 		const sells = this.sellOrders.get(market.id) ?? [];
 		if (buys.length === 0 || sells.length === 0) return;
 
-		// Prefer live snapshot best levels, falling back to tracked resting quotes if snapshot hasn't ticked yet.
-		const bestBid =
-			snapshot.bids[0] ??
-			(() => {
-				const sorted = [...buys].sort(
-					(a, b) => Number(b.price) - Number(a.price),
-				);
-				const top = sorted[0];
-				return top
-					? { price: Number(top.price), size: Number(top.remainingQty) }
-					: null;
-			})();
+		// Prefer live snapshot levels, falling back to tracked resting quotes if snapshot hasn't arrived.
+		const bidLevels =
+			snapshot.bids.length > 0
+				? snapshot.bids
+				: [...buys]
+						.sort((a, b) => Number(b.price) - Number(a.price))
+						.map((o) => ({
+							price: Number(o.price),
+							size: Number(o.remainingQty),
+						}));
 
-		const bestAsk =
-			snapshot.asks[0] ??
-			(() => {
-				const sorted = [...sells].sort(
-					(a, b) => Number(a.price) - Number(b.price),
-				);
-				const top = sorted[0];
-				return top
-					? { price: Number(top.price), size: Number(top.remainingQty) }
-					: null;
-			})();
+		const askLevels =
+			snapshot.asks.length > 0
+				? snapshot.asks
+				: [...sells]
+						.sort((a, b) => Number(a.price) - Number(b.price))
+						.map((o) => ({
+							price: Number(o.price),
+							size: Number(o.remainingQty),
+						}));
+
+		const bestBid = bidLevels[0] ?? null;
+		const bestAsk = askLevels[0] ?? null;
 
 		const planned = planTakerOrder({
 			markPrice: referencePrice,
 			bestBid,
 			bestAsk,
+			bidLevels,
+			askLevels,
 			skew: state.skew,
 			maxTakerDeviationPct: this.config.takerMaxDeviationPct,
 			rng: this.rng,

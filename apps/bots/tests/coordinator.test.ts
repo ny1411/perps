@@ -164,7 +164,7 @@ function createMockBackend() {
 				});
 			}
 
-			// Simulate IOC/market taker match against opposite resting order
+			// Simulate IOC/market taker match sweeping across opposite resting orders
 			const oppositeSide = body.side === 'buy' ? 'sell' : 'buy';
 			const candidates = openOrders
 				.filter(
@@ -178,8 +178,42 @@ function createMockBackend() {
 						? Number(a.price) - Number(b.price)
 						: Number(b.price) - Number(a.price),
 				);
-			const maker = candidates[0];
-			if (!maker) {
+
+			let remainingToFill = Number(body.qty);
+			let totalFilled = 0;
+
+			for (const maker of candidates) {
+				if (remainingToFill <= 0) break;
+				if (
+					body.orderType === 'limit' &&
+					((body.side === 'buy' && Number(maker.price) > Number(body.price)) ||
+						(body.side === 'sell' && Number(maker.price) < Number(body.price)))
+				) {
+					break;
+				}
+				const fillQty = Math.min(remainingToFill, Number(maker.remainingQty));
+				if (fillQty <= 0) continue;
+
+				maker.filledQty = String(Number(maker.filledQty) + fillQty);
+				maker.remainingQty = String(Number(maker.remainingQty) - fillQty);
+				if (Number(maker.remainingQty) <= 0) {
+					const idx = openOrders.findIndex((o) => o.orderId === maker.orderId);
+					if (idx !== -1) openOrders.splice(idx, 1);
+				} else {
+					maker.status = 'PartiallyFilled';
+				}
+				trades.push({
+					takerId: user.id,
+					makerId: maker.userId,
+					side: body.side,
+					qty: String(fillQty),
+					price: maker.price,
+				});
+				totalFilled += fillQty;
+				remainingToFill -= fillQty;
+			}
+
+			if (totalFilled <= 0) {
 				return json({
 					status: 'success',
 					orderId,
@@ -190,29 +224,12 @@ function createMockBackend() {
 				});
 			}
 
-			const fillQty = Math.min(Number(body.qty), Number(maker.remainingQty));
-			maker.filledQty = String(Number(maker.filledQty) + fillQty);
-			maker.remainingQty = String(Number(maker.remainingQty) - fillQty);
-			if (Number(maker.remainingQty) <= 0) {
-				const idx = openOrders.findIndex((o) => o.orderId === maker.orderId);
-				if (idx !== -1) openOrders.splice(idx, 1);
-			} else {
-				maker.status = 'PartiallyFilled';
-			}
-			trades.push({
-				takerId: user.id,
-				makerId: maker.userId,
-				side: body.side,
-				qty: String(fillQty),
-				price: maker.price,
-			});
-
 			return json({
 				status: 'success',
 				orderId,
-				orderStatus: fillQty >= Number(body.qty) ? 'Filled' : 'PartiallyFilled',
-				filledQty: String(fillQty),
-				remainingQty: String(Number(body.qty) - fillQty),
+				orderStatus: remainingToFill <= 0 ? 'Filled' : 'PartiallyFilled',
+				filledQty: String(totalFilled),
+				remainingQty: String(Math.max(0, remainingToFill)),
 				initialMargin: '10',
 			});
 		}
