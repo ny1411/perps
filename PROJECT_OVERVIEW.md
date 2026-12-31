@@ -49,6 +49,7 @@ flowchart TB
 | `GET /dashboard` | JWT (`token`) | Returns `{ markets }` (`id`, `slug`, `symbol`, `imageUrl`) from Postgres. |
 | `POST /onramp` | JWT (`token`) | Adds positive `amount` to Postgres `User.balance`, sends new total via `onramp` to engine, persists on `accepted`. |
 | `POST /orders` | JWT (`token`) | Validates `limit`/`market` (`gtc`/`ioc`/`fok` for limit, `ioc`/`fok` for market), `leverage >= 1`, dispatches `create_order`. |
+| `GET /orders/open`, `GET /orders/open/:marketId` | JWT (`token`) | Queries engine `get_open_orders` for the authenticated user's resting orders across all markets or one market. |
 | `DELETE /orders` | JWT (`token`) | Validates `orderId` (`order-*`) and user existence, dispatches `cancel_order`. |
 | `POST /admin/market`, `POST /admin/market/:marketId/retry` | Admin JWT (`token`) + `ADMIN_SECRET` (`x-admin-key`) | Stores `Market` (`slug`, `symbol`, `imageUrl`, `wssURL`, `httpsURL`), dispatches `create_market` (retry re-dispatches). |
 | `POST /admin/markets/launch` | Admin JWT (`token`) + `ADMIN_SECRET` (`x-admin-key`) | Re-initializes market and sends all Postgres `User.balance` totals to engine via `onramp`. |
@@ -80,7 +81,11 @@ flowchart TB
 - Routes (`react-router-dom`): `/` (landing + `AuthModal`), protected `/dashboard`, `/markets`, `/admin`, `/profile`, `/trade`, `/:marketSlug`.
 - Proxies `/auth`, `/orders`, `/onramp`, `/admin`, `/positions` to `http://localhost:3000` (`vite.config.ts`).
 
-### 6. Shared Packages
+### 6. `apps/bots` (Market-Maker Bot Service)
+- Independent Bun worker operating two normal user accounts (`bot-buyer` and `bot-seller`) via backend HTTP routes (`/auth/signup`, `/auth/signin`, `/onramp`, `/markets`, `/account`, `/orders/open`, `/orders`) and `client-ws` (`depth.<symbol>`, `trade.<symbol>`, `balance`).
+- Seeds balances at `100,000` (`>= 50,000` refill threshold), maintains `7` open bids and `7` open asks per healthy market around `markPrice`, rotates across `symmetric`, `positive`, and `negative` skew states, and executes capped `ioc` taker trades within the `±2.5%` market price band.
+
+### 7. Shared Packages
 - `packages/commons`: `ToEngine`, `CreateOrderCommand`, `Result`, `EngineReply` types.
 - `packages/db`: Prisma 7 (`@prisma/adapter-pg` + `pg`) client (`prisma`) and `getPrismaErrorDetails`; schema models: `User` (`id`, `username`, `email`, `password`, `balance`) and `Market` (`id`, `slug`, `symbol`, `imageUrl`, `wssURL`, `httpsURL`).
 

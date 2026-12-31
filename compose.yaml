@@ -117,6 +117,33 @@ services:
       redis:
         condition: service_healthy
 
+  bots:
+    image: perps-bun:latest
+    pull_policy: never
+    working_dir: /app/apps/bots
+    command: ["bun", "run", "index.ts"]
+    restart: unless-stopped
+    environment:
+      BOTS_ENABLED: ${BOTS_ENABLED:-true}
+      BACKEND_URL: ${BOT_BACKEND_URL:-http://backend:3000}
+      CLIENT_WS_URL: ${BOT_CLIENT_WS_URL:-ws://client-ws:8080}
+      BOT_BUY_USERNAME: ${BOT_BUY_USERNAME:-bot-buyer}
+      BOT_BUY_EMAIL: ${BOT_BUY_EMAIL:-bot-buyer@perps.local}
+      BOT_BUY_PASSWORD: ${BOT_BUY_PASSWORD:-perps-bot-buyer-password}
+      BOT_SELL_USERNAME: ${BOT_SELL_USERNAME:-bot-seller}
+      BOT_SELL_EMAIL: ${BOT_SELL_EMAIL:-bot-seller@perps.local}
+      BOT_SELL_PASSWORD: ${BOT_SELL_PASSWORD:-perps-bot-seller-password}
+      BOT_INITIAL_BALANCE: ${BOT_INITIAL_BALANCE:-100000}
+      BOT_MIN_BALANCE: ${BOT_MIN_BALANCE:-50000}
+      BOT_ORDERS_PER_SIDE: ${BOT_ORDERS_PER_SIDE:-7}
+      BOT_LEVERAGE: ${BOT_LEVERAGE:-5}
+      BOT_ORDER_NOTIONAL_USD: ${BOT_ORDER_NOTIONAL_USD:-250}
+    depends_on:
+      backend:
+        condition: service_healthy
+      client-ws:
+        condition: service_started
+
   # Only NGINX exposes ports to the host; internal services stay on the Compose network.
   nginx:
     build:

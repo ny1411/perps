@@ -5,6 +5,7 @@ import { handleCreateMarket } from './commands/createMarket';
 import { handleCancelOrder } from './commands/cancelOrder';
 import { handleCreateOrder } from './commands/createOrder';
 import { handleGetPositions } from './commands/getPositions';
+import { handleGetOpenOrders } from './commands/getOpenOrders';
 import { handleGetInsuranceFund } from './commands/getInsuranceFund';
 import { handleGetLiquidations } from './commands/getLiquidations';
 import { handleMarketUpdate } from './commands/marketUpdate';
@@ -32,6 +33,9 @@ export async function processEngineMessage(
 
 		case 'get_positions':
 			return handleGetPositions(message);
+
+		case 'get_open_orders':
+			return handleGetOpenOrders(message);
 
 		case 'get_account':
 			return handleGetAccount(message);

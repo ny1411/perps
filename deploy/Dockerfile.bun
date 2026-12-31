@@ -4,6 +4,7 @@ WORKDIR /app
 # Copy the lockfile and every workspace manifest so dependency layers share cache with the frontend build.
 COPY package.json bun.lock ./
 COPY apps/backend/package.json apps/backend/package.json
+COPY apps/bots/package.json apps/bots/package.json
 COPY apps/client-ws/package.json apps/client-ws/package.json
 COPY apps/engine/package.json apps/engine/package.json
 COPY apps/frontend/package.json apps/frontend/package.json
@@ -22,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 
 # Copy runtime source code for all Bun services and shared packages.
 COPY apps/backend apps/backend
+COPY apps/bots apps/bots
 COPY apps/client-ws apps/client-ws
 COPY apps/engine apps/engine
 COPY apps/ws apps/ws

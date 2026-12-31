@@ -375,4 +375,156 @@ describe('Engine commands: limit close at 0 available and onramp preservation', 
 		});
 		expect(publishedBackend[0]!.payload.status).toBe('accepted');
 	});
+
+	test('get_open_orders returns resting bids and asks scoped to user and optional marketId', async () => {
+		await processEngineMessage({
+			messageType: 'create_market',
+			marketId: 'mkt-sol',
+			symbol: 'SOL_USDC',
+			feeds: TEST_FEEDS,
+			loopbackId: 'lb-sol',
+		});
+		await processEngineMessage({
+			messageType: 'create_market',
+			marketId: 'mkt-btc',
+			symbol: 'BTC_USDC',
+			feeds: TEST_FEEDS,
+			loopbackId: 'lb-btc',
+		});
+		await processEngineMessage({
+			messageType: 'market_update',
+			marketId: 'mkt-sol',
+			indexPrice: '100',
+			isOracleHealthy: true,
+			activeFeedCount: 2,
+			updatedAt: new Date().toISOString(),
+			loopbackId: '',
+		});
+		await processEngineMessage({
+			messageType: 'market_update',
+			marketId: 'mkt-btc',
+			indexPrice: '60000',
+			isOracleHealthy: true,
+			activeFeedCount: 2,
+			updatedAt: new Date().toISOString(),
+			loopbackId: '',
+		});
+		await processEngineMessage({
+			messageType: 'onramp',
+			userId: 'bot-buyer',
+			amount: '100000',
+			loopbackId: 'lb-ob-1',
+		});
+		await processEngineMessage({
+			messageType: 'onramp',
+			userId: 'bot-seller',
+			amount: '100000',
+			loopbackId: 'lb-ob-2',
+		});
+
+		await processEngineMessage({
+			messageType: 'create_order',
+			type: 'limit',
+			time_in_force: 'gtc',
+			userId: 'bot-buyer',
+			orderId: 'order-b1',
+			marketId: 'mkt-sol',
+			side: 'buy',
+			price: '99',
+			qty: '4',
+			leverage: '5',
+			loopbackId: 'lb-b1',
+		});
+		await processEngineMessage({
+			messageType: 'create_order',
+			type: 'limit',
+			time_in_force: 'gtc',
+			userId: 'bot-buyer',
+			orderId: 'order-b2',
+			marketId: 'mkt-btc',
+			side: 'buy',
+			price: '59900',
+			qty: '0.1',
+			leverage: '5',
+			loopbackId: 'lb-b2',
+		});
+		await processEngineMessage({
+			messageType: 'create_order',
+			type: 'limit',
+			time_in_force: 'gtc',
+			userId: 'bot-seller',
+			orderId: 'order-s1',
+			marketId: 'mkt-sol',
+			side: 'sell',
+			price: '101',
+			qty: '3',
+			leverage: '5',
+			loopbackId: 'lb-s1',
+		});
+
+		// Partially fill order-b1 using bot-seller market order
+		await processEngineMessage({
+			messageType: 'create_order',
+			type: 'market',
+			time_in_force: 'ioc',
+			userId: 'bot-seller',
+			orderId: 'order-s-take',
+			marketId: 'mkt-sol',
+			side: 'sell',
+			qty: '1.5',
+			leverage: '5',
+			loopbackId: 'lb-s-take',
+		});
+
+		publishedBackend.length = 0;
+		await processEngineMessage({
+			messageType: 'get_open_orders',
+			userId: 'bot-buyer',
+			loopbackId: 'lb-open-all',
+		});
+		expect(publishedBackend).toHaveLength(1);
+		expect(publishedBackend[0]!.payload.status).toBe('accepted');
+		const allBuyerOrders = JSON.parse(
+			publishedBackend[0]!.payload.openOrders!,
+		);
+		expect(allBuyerOrders).toEqual([
+			{
+				orderId: 'order-b1',
+				marketId: 'mkt-sol',
+				symbol: 'SOL_USDC',
+				side: 'buy',
+				price: '99',
+				qty: '4',
+				filledQty: '1.5',
+				remainingQty: '2.5',
+				leverage: '5',
+				status: 'PartiallyFilled',
+			},
+			{
+				orderId: 'order-b2',
+				marketId: 'mkt-btc',
+				symbol: 'BTC_USDC',
+				side: 'buy',
+				price: '59900',
+				qty: '0.1',
+				filledQty: '0',
+				remainingQty: '0.1',
+				leverage: '5',
+				status: 'Open',
+			},
+		]);
+
+		publishedBackend.length = 0;
+		await processEngineMessage({
+			messageType: 'get_open_orders',
+			userId: 'bot-buyer',
+			marketId: 'mkt-sol',
+			loopbackId: 'lb-open-sol',
+		});
+		const solBuyerOrders = JSON.parse(
+			publishedBackend[0]!.payload.openOrders!,
+		);
+		expect(solBuyerOrders).toHaveLength(1);
+		expect(solBuyerOrders[0]!.orderId).toBe('order-b1');
+	});
 });

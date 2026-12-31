@@ -317,6 +317,8 @@ describe('Public market catalog and protected trading routes', () => {
 					body: JSON.stringify({ marketId: 'mkt-1', orderId: 'order-1' }),
 				},
 			},
+			{ path: '/orders/open' },
+			{ path: '/orders/open/mkt-1' },
 			{ path: '/positions/open' },
 			{ path: '/positions/open/mkt-1' },
 			{ path: '/risk/liquidations' },
