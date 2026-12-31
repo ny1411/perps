@@ -1,5 +1,6 @@
 import type {
 	AccountSnapshot,
+	EngineOpenOrder,
 	EngineReply,
 	EnginePosition,
 	InsuranceFundSnapshot,
@@ -9,12 +10,19 @@ import type {
 
 export type EngineWireReply = Omit<
 	EngineReply,
-	'result' | 'balanceUpdates' | 'positions' | 'insuranceFund' | 'liquidations' | 'account'
+	| 'result'
+	| 'balanceUpdates'
+	| 'positions'
+	| 'openOrders'
+	| 'insuranceFund'
+	| 'liquidations'
+	| 'account'
 > & {
 	account?: string;
 	result?: string;
 	balanceUpdates?: string;
 	positions?: string;
+	openOrders?: string;
 	insuranceFund?: string;
 	liquidations?: string;
 };
@@ -33,6 +41,9 @@ export function parseEngineWireReply(rawMessage: EngineWireReply): EngineReply {
 			: undefined,
 		positions: rawMessage.positions
 			? (JSON.parse(rawMessage.positions) as EnginePosition[])
+			: undefined,
+		openOrders: rawMessage.openOrders
+			? (JSON.parse(rawMessage.openOrders) as EngineOpenOrder[])
 			: undefined,
 		insuranceFund: rawMessage.insuranceFund
 			? (JSON.parse(rawMessage.insuranceFund) as InsuranceFundSnapshot)

@@ -5,6 +5,7 @@ WORKDIR /app
 # Copy the lockfile and workspace manifests so bun install resolves the frontend.
 COPY package.json bun.lock ./
 COPY apps/backend/package.json apps/backend/package.json
+COPY apps/bots/package.json apps/bots/package.json
 COPY apps/client-ws/package.json apps/client-ws/package.json
 COPY apps/engine/package.json apps/engine/package.json
 COPY apps/frontend/package.json apps/frontend/package.json

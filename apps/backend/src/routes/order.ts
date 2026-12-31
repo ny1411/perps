@@ -1,5 +1,5 @@
 import { operationResponse } from '../utils/operationResponse';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { prisma } from 'db';
 import type { CreateOrderCommand } from 'commons';
 import { getPrismaErrorDetails } from 'db/handleErrors';
@@ -183,8 +183,74 @@ ordersRoute.delete('/', authMiddleware, async (req, res) => {
 	}
 });
 
+async function handleGetOpenOrders(
+	req: Request,
+	res: Response,
+	marketId?: string,
+) {
+	const userId = req.userId;
+	if (!userId) {
+		return res.status(401).json({
+			status: 'error',
+			message: 'Unauthorized',
+		});
+	}
+
+	try {
+		const queueLoopbackResponse = await sendToEngineQueue({
+			messageType: 'get_open_orders',
+			userId,
+			...(marketId ? { marketId } : {}),
+		});
+
+		if (queueLoopbackResponse.status === 'rejected') {
+			return res.status(422).json({
+				status: 'error',
+				message: queueLoopbackResponse.message ?? 'Engine rejected the request',
+			});
+		}
+
+		if (
+			queueLoopbackResponse.status !== 'accepted' ||
+			!Array.isArray(queueLoopbackResponse.openOrders)
+		) {
+			return res.status(502).json({
+				status: 'error',
+				message: 'Invalid engine response',
+			});
+		}
+
+		return res.status(200).json({
+			status: 'success',
+			openOrders: queueLoopbackResponse.openOrders,
+		});
+	} catch (e) {
+		console.error('Fetch open orders failed:', e);
+		return res.status(500).json({
+			status: 'error',
+			message: 'Engine unavailable',
+		});
+	}
+}
+
+ordersRoute.get('/open', authMiddleware, (req, res) =>
+	handleGetOpenOrders(req, res),
+);
+
+ordersRoute.get('/open/:marketId', authMiddleware, (req, res) => {
+	const marketId =
+		typeof req.params.marketId === 'string' ? req.params.marketId.trim() : '';
+	if (!marketId) {
+		return res.status(400).json({
+			status: 'error',
+			message: 'Invalid marketId',
+		});
+	}
+
+	return handleGetOpenOrders(req, res, marketId);
+});
+
 /* later implementation 
 
-ordersRoute.get('/open/:marketId', (req, res) => {});
 ordersRoute.get('/:marketId', (req, res) => {});
 */

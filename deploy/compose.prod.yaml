@@ -19,6 +19,10 @@ services:
     image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-bun:latest}
     pull_policy: missing
 
+  bots:
+    image: ${PERPS_BUN_IMAGE:-ghcr.io/ny1411/perps-bun:latest}
+    pull_policy: missing
+
   nginx:
     image: ${PERPS_NGINX_IMAGE:-ghcr.io/ny1411/perps-nginx:latest}
     pull_policy: missing

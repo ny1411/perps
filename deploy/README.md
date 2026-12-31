@@ -20,6 +20,7 @@ flowchart LR
         Backend["apps/backend (:3000)"]
         ClientWs["apps/client-ws (:8080)"]
         WsWorker["apps/ws (worker)"]
+        Bots["apps/bots (worker)"]
         Postgres[("Postgres (:5432)")]
         Redis[("Redis (:6379)")]
         Engine["apps/engine (worker)"]
@@ -33,6 +34,9 @@ flowchart LR
     AuthProxy --> Backend
     ApiProxy --> Backend
     WsProxy <--> ClientWs
+
+    Bots -->|"HTTP"| Backend
+    Bots <-->|"WS"| ClientWs
 
     Backend <--> Postgres
     Backend <--> Redis
@@ -134,7 +138,7 @@ If you replace the `postgres` container with AWS RDS, enable RDS automated backu
 
 ### Restoring from a backup archive
 
-1. Stop `backend`, `ws`, `client-ws`, and `engine` before restoring state (`docker compose stop backend ws client-ws engine`).
+1. Stop `backend`, `bots`, `ws`, `client-ws`, and `engine` before restoring state (`docker compose stop backend bots ws client-ws engine`).
 2. Restore Postgres: unpack `postgres.sql.gz` and pipe into `psql` inside the `postgres` container (`gunzip -c postgres.sql.gz | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`).
 3. Restore Redis (`--appendonly yes` ignores `dump.rdb` if an AOF directory exists or on startup): stop `redis`, clear `/data` inside `redis_data`, copy `redis-dump.rdb` to `/data/dump.rdb`, start Redis once with `--appendonly no` and run `redis-cli BGREWRITEAOF` until AOF rewrite finishes, then restart `redis` normally with `--appendonly yes`.
 4. Restore `engine_snapshots`: clear `/app/apps/engine/src/infrastructure/snapshot/data` and extract `engine_snapshots.tar.gz` while `engine` is stopped (`docker compose run --rm -T --no-deps engine sh -c 'rm -rf /app/apps/engine/src/infrastructure/snapshot/data/* && tar -xzf - -C /app/apps/engine/src/infrastructure/snapshot/data' < engine_snapshots.tar.gz`), then start the stack (`docker compose up -d`).

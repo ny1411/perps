@@ -103,6 +103,11 @@ export type ToEngine = EngineCommandMetadata &
 				marketId?: string;
 		  }
 		| {
+				messageType: 'get_open_orders';
+				userId: string;
+				marketId?: string;
+		  }
+		| {
 				messageType: 'get_insurance_fund';
 		  }
 		| {
@@ -114,6 +119,19 @@ export type ToEngine = EngineCommandMetadata &
 	);
 
 export type CreateOrderCommand = CreateOrder;
+
+export type EngineOpenOrder = {
+	orderId: string;
+	marketId: string;
+	symbol: string;
+	side: 'buy' | 'sell';
+	price: string;
+	qty: string;
+	filledQty: string;
+	remainingQty: string;
+	leverage: string;
+	status: 'Open' | 'PartiallyFilled';
+};
 
 export type EnginePosition = {
 	userId: string;
@@ -177,6 +195,7 @@ export type EngineReply = {
 	result?: Result;
 	balanceUpdates?: Record<string, string>;
 	positions?: EnginePosition[];
+	openOrders?: EngineOpenOrder[];
 	account?: AccountSnapshot;
 	insuranceFund?: InsuranceFundSnapshot;
 	liquidations?: LiquidationRecord[];

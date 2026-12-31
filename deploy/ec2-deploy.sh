@@ -78,12 +78,12 @@ git cat-file -e "${TARGET_SHA}^{commit}"
 git checkout -B main "$TARGET_SHA"
 
 # Stop edge and stateful engine containers before running migrations or starting the new images.
-docker compose "${COMPOSE_ARGS[@]}" stop nginx backend client-ws ws engine
+docker compose "${COMPOSE_ARGS[@]}" stop nginx backend client-ws ws engine bots
 
 all_services_running() {
   local running_services
   running_services="$(docker compose "${COMPOSE_ARGS[@]}" ps --services --filter status=running)"
-  for svc in postgres redis engine ws backend client-ws nginx; do
+  for svc in postgres redis engine ws backend client-ws bots nginx; do
     if ! printf '%s\n' "$running_services" | grep -qx "$svc"; then
       return 1
     fi
@@ -93,7 +93,7 @@ all_services_running() {
 
 services_match_target_images() {
   local cid actual_id
-  for svc in engine ws backend client-ws; do
+  for svc in engine ws backend client-ws bots; do
     cid="$(docker compose "${COMPOSE_ARGS[@]}" ps -q "$svc" 2>/dev/null || true)"
     [ -n "$cid" ] || return 1
     actual_id="$(docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || true)"
@@ -127,11 +127,11 @@ start_and_verify() {
 if ! start_and_verify; then
   echo "Deployment verification failed; inspecting container state and logs..." >&2
   docker compose "${COMPOSE_ARGS[@]}" ps >&2 || true
-  docker compose "${COMPOSE_ARGS[@]}" logs --tail=80 engine backend nginx >&2 || true
+  docker compose "${COMPOSE_ARGS[@]}" logs --tail=80 engine backend bots nginx >&2 || true
 
   if [ -n "$OLD_BUN_IMAGE_ID" ] && [ -n "$OLD_NGINX_IMAGE_ID" ]; then
     echo "Reverting containers to previous commit $PREV_SHA..." >&2
-    docker compose "${COMPOSE_ARGS[@]}" stop nginx backend client-ws ws engine || true
+    docker compose "${COMPOSE_ARGS[@]}" stop nginx backend client-ws ws engine bots || true
     git checkout -B main "$PREV_SHA"
     docker tag "$OLD_BUN_IMAGE_ID" perps-bun:rollback
     docker tag "$OLD_NGINX_IMAGE_ID" perps-nginx:rollback

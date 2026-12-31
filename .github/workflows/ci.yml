@@ -77,7 +77,7 @@ jobs:
         run: |
           all_running() {
             running_services="$(docker compose ps --services --filter status=running)"
-            for svc in postgres redis engine ws backend client-ws nginx; do
+            for svc in postgres redis engine ws backend client-ws bots nginx; do
               if ! printf '%s\n' "$running_services" | grep -qx "$svc"; then
                 return 1
               fi
